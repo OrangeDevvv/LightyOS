@@ -95,7 +95,7 @@ def title_of(t):
 
 
 def name_version(title):
-    m = re.match(r"^([A-Za-z0-9_.+]+(?:-[A-Za-z_+][A-Za-z0-9_.+]*)*)-([0-9][^\s]*)", title)
+    m = re.match(r"^([A-Za-z0-9_.+:]+(?:-[A-Za-z_+][A-Za-z0-9_.+:]*)*)-([0-9][^\s]*)", title)
     if m:
         return m.group(1), m.group(2)
     return re.sub(r"\s+", "-", title.split(" - ")[0]).strip(), ""
