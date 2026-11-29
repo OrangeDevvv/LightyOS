@@ -52,7 +52,7 @@ jobs:
         run: |
           args=(--inside)
           if [ -n "$FROM_STAGE" ]; then args+=(--from "$FROM_STAGE"); fi
-          sudo -E ./build.sh "${args[@]}"
+          sudo env LIGHTY_MARCH="$LIGHTY_MARCH" bash ./build.sh "${args[@]}"
       - name: Collect logs
         if: always()
         run: |
