@@ -233,7 +233,7 @@ def lfs_sources(path):
 
 
 def find_lfs_source(name, version, sources):
-    pref = ("%s-%s." % (name, version)).lower()
+    pref = ("%s-%s." % (name.replace("::", "-"), version)).lower()
     for k, v in sources.items():
         if k.startswith(pref):
             return v
