@@ -1,0 +1,10 @@
+[Unit]
+Description=LightyOS performance defaults
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/lighty/lighty-sys governor schedutil
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

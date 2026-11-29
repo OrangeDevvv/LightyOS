@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+. /usr/lib/lighty/steamlib.sh
+
+id=${1:-}
+valid_appid "$id" || { echo "usage: lighty-play APPID" >&2; exit 2; }
+cf=$(game_conf "$id")
+[ -f "$cf" ] || { echo "game not installed" >&2; exit 1; }
+mode=$(conf_get "$cf" mode)
+plat=$(conf_get "$cf" platform)
+dir=$STEAM_COMMON/$(conf_get "$cf" installdir)
+read -r -a gs <<<"$(gs_opts)"
+
+sudo -n /usr/lib/lighty/lighty-sys governor performance >/dev/null 2>&1 || true
+restore() { sudo -n /usr/lib/lighty/lighty-sys governor schedutil >/dev/null 2>&1 || true; }
+trap restore EXIT
+
+case $mode in
+    steam)
+        if [ "$plat" = windows ]; then ensure_compat || true; fi
+        gamescope -e "${gs[@]}" -- lighty-steam-run "$id"
+        ;;
+    direct)
+        exe=$(conf_get "$cf" "exe_$plat")
+        args=$(conf_get "$cf" "args_$plat")
+        [ -n "$exe" ] || { echo "no executable known for $plat" >&2; exit 1; }
+        cd "$dir" || exit 1
+        read -r -a extra <<<"$args"
+        if [ "$plat" = linux ]; then
+            chmod +x "./$exe" 2>/dev/null || true
+            gamescope "${gs[@]}" -- "./$exe" "${extra[@]}"
+        else
+            command -v umu-run >/dev/null 2>&1 || { echo "umu-run is not installed in this image" >&2; exit 1; }
+            mkdir -p "$HOME/.local/share/lighty/prefixes/$id"
+            WINEPREFIX=$HOME/.local/share/lighty/prefixes/$id GAMEID=umu-$id PROTONPATH=UMU-Latest gamescope "${gs[@]}" -- umu-run "./$exe" "${extra[@]}"
+        fi
+        ;;
+    *)
+        echo "unknown mode" >&2
+        exit 1
+        ;;
+esac

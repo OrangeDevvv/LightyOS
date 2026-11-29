@@ -1,0 +1,74 @@
+#!/bin/busybox sh
+
+/bin/busybox --install -s /bin
+export PATH=/bin:/sbin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /run /mnt/medium /mnt/ro /mnt/rw /newroot
+mount -t tmpfs tmpfs /run
+
+cmdline=$(cat /proc/cmdline)
+param() {
+    for w in $cmdline; do
+        case $w in "$1="*) echo "${w#*=}"; return ;; esac
+    done
+}
+has() {
+    for w in $cmdline; do
+        [ "$w" = "$1" ] && return 0
+    done
+    return 1
+}
+
+echo 3 >/proc/sys/kernel/printk 2>/dev/null
+
+load_mods() {
+    for m in "$@"; do modprobe "$m" 2>/dev/null; done
+}
+load_mods nvme ahci sd_mod usb_storage uas xhci_pci ehci_pci loop virtio_blk virtio_pci sr_mod isofs ext4 vfat squashfs overlay
+
+wait_dev() {
+    n=0
+    while [ "$n" -lt 100 ]; do
+        mdev -s 2>/dev/null
+        d=$(findfs "$1" 2>/dev/null) && [ -n "$d" ] && { echo "$d"; return 0; }
+        sleep 0.2
+        n=$((n + 1))
+    done
+    return 1
+}
+
+panic_shell() {
+    echo "lighty initramfs: $1"
+    echo "dropping to a shell"
+    exec setsid cttyhack sh
+}
+
+if has lighty.live; then
+    label=$(param lighty.label)
+    [ -n "$label" ] || label=LIGHTYOS
+    dev=$(wait_dev "LABEL=$label") || panic_shell "boot medium with label $label not found"
+    mount -o ro "$dev" /mnt/medium || panic_shell "cannot mount $dev"
+    mount -t squashfs -o ro,loop /mnt/medium/lighty/rootfs.squashfs /mnt/ro || panic_shell "cannot mount squashfs"
+    mount -t tmpfs -o size=50% tmpfs /mnt/rw
+    mkdir -p /mnt/rw/upper /mnt/rw/work
+    mount -t overlay overlay -o lowerdir=/mnt/ro,upperdir=/mnt/rw/upper,workdir=/mnt/rw/work /newroot || panic_shell "overlay mount failed"
+    mkdir -p /newroot/run/lighty/medium
+    mount --move /mnt/medium /newroot/run/lighty/medium
+else
+    root=$(param root)
+    [ -n "$root" ] || panic_shell "no root= given"
+    case $root in
+        UUID=* | LABEL=* | PARTUUID=*) dev=$(wait_dev "$root") || panic_shell "root $root not found" ;;
+        *) dev=$root ;;
+    esac
+    mount -o ro "$dev" /newroot || panic_shell "cannot mount root $dev"
+fi
+
+umount /run 2>/dev/null
+mount --move /dev /newroot/dev 2>/dev/null || mount -t devtmpfs devtmpfs /newroot/dev
+umount /proc
+umount /sys
+exec switch_root /newroot /usr/lib/systemd/systemd

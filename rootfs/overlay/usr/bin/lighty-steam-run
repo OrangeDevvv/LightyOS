@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+id=${1:-}
+case $id in '' | *[!0-9]*) echo "usage: lighty-steam-run APPID" >&2; exit 2 ;; esac
+
+START_TIMEOUT=${LIGHTY_START_TIMEOUT:-240}
+SHUTDOWN_TIMEOUT=${LIGHTY_SHUTDOWN_TIMEOUT:-30}
+pat="reaper.*AppId=${id}([^0-9]|\$)"
+
+finish() {
+    steam -shutdown >/dev/null 2>&1 || true
+    local t=0
+    while pgrep -x steam >/dev/null 2>&1 && [ "$t" -lt "$SHUTDOWN_TIMEOUT" ]; do
+        sleep 1
+        t=$((t + 1))
+    done
+    if pgrep -x steam >/dev/null 2>&1; then
+        pkill -TERM -x steam 2>/dev/null || true
+        pkill -TERM -x steamwebhelper 2>/dev/null || true
+        sleep 2
+        pkill -KILL -x steam 2>/dev/null || true
+        pkill -KILL -x steamwebhelper 2>/dev/null || true
+    fi
+}
+
+trap finish EXIT
+
+steam -silent -nofriendsui -nochatui -applaunch "$id" >/dev/null 2>&1 &
+
+t=0
+until pgrep -f "$pat" >/dev/null 2>&1; do
+    sleep 1
+    t=$((t + 1))
+    if [ "$t" -ge "$START_TIMEOUT" ]; then
+        echo "game did not start within ${START_TIMEOUT}s" >&2
+        exit 1
+    fi
+done
+
+while pgrep -f "$pat" >/dev/null 2>&1; do
+    sleep 2
+done

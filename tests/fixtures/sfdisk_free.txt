@@ -1,0 +1,7 @@
+Unpartitioned space /dev/sda: 10 GiB, 10736368128 bytes, 20969469 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+
+   Start      End  Sectors Size
+    2048     4095     2048   1M
+ 2099200 20971486 18872287   9G

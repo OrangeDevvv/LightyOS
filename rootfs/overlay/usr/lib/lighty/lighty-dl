@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+. /usr/lib/lighty/steamlib.sh
+
+action=${1:-}
+id=${2:-}
+valid_appid "$id" || { echo "bad appid" >&2; exit 2; }
+cf=$(game_conf "$id")
+tmp=$STEAM_COMMON/.lighty-dl-$id
+
+install_or_update() {
+    local user info name installdir plats plat launch_l launch_w final acf
+    user=$(steam_user)
+    [ -n "$user" ] || { echo "no Steam account configured" >&2; return 2; }
+    steamcmd_ensure
+    mkdir -p "$STEAM_COMMON" "$GAMES_DIR"
+    if [ "$action" = install ]; then
+        info=$(fetch_app_info "$id")
+        name=$(printf '%s\n' "$info" | appinfo_name)
+        installdir=$(printf '%s\n' "$info" | appinfo_installdir)
+        [ -n "$installdir" ] || { echo "could not read installdir for $id" >&2; return 1; }
+        plats=$(store_platforms_for "$id" || true)
+        plat=$(pick_platform "$plats")
+        [ -n "$plat" ] || plat=linux
+        launch_l=$(printf '%s\n' "$info" | appinfo_launch linux || true)
+        launch_w=$(printf '%s\n' "$info" | appinfo_launch windows || true)
+        conf_set "$cf" name "$name"
+        conf_set "$cf" installdir "$installdir"
+        conf_set "$cf" platform "$plat"
+        conf_set "$cf" mode steam
+        conf_set "$cf" exe_linux "${launch_l%%$'\t'*}"
+        conf_set "$cf" args_linux "${launch_l#*$'\t'}"
+        conf_set "$cf" exe_windows "${launch_w%%$'\t'*}"
+        conf_set "$cf" args_windows "${launch_w#*$'\t'}"
+    fi
+    installdir=$(conf_get "$cf" installdir)
+    plat=$(conf_get "$cf" platform)
+    final=$STEAM_COMMON/$installdir
+    if [ -d "$final" ] && [ ! -d "$tmp" ]; then mv "$final" "$tmp"; fi
+    mkdir -p "$tmp"
+    steamcmd_pty +@sSteamCmdForcePlatformType "$plat" +@NoPromptForPassword 1 +force_install_dir "$tmp" +login "$user" +app_update "$id" validate +quit | progress_gauge || true
+    acf=$tmp/steamapps/appmanifest_$id.acf
+    if [ ! -f "$acf" ] || [ "$(acf_get StateFlags <"$acf")" != 4 ]; then
+        if [ "$action" = install ]; then rm -f "$cf"; elif [ ! -d "$final" ]; then mv "$tmp" "$final" || true; fi
+        return 1
+    fi
+    rm -rf "$final"
+    mv "$tmp" "$final"
+    cp "$final/steamapps/appmanifest_$id.acf" "$STEAM_LIB/appmanifest_$id.acf"
+    acf_set_installdir "$STEAM_LIB/appmanifest_$id.acf" "$installdir"
+    if [ "$plat" = windows ] && [ "$(conf_get "$cf" mode)" = steam ]; then ensure_compat || true; fi
+}
+
+remove_game() {
+    local installdir
+    installdir=$(conf_get "$cf" installdir)
+    if [ -n "$installdir" ]; then rm -rf -- "${STEAM_COMMON:?}/$installdir"; fi
+    rm -rf -- "$tmp"
+    rm -f "$STEAM_LIB/appmanifest_$id.acf" "$cf"
+    rm -rf -- "${STEAM_LIB:?}/compatdata/$id" "${STEAM_LIB:?}/shadercache/$id" "$HOME/.local/share/lighty/prefixes/$id"
+}
+
+case $action in
+    install | update | verify) install_or_update ;;
+    remove) remove_game ;;
+    *) echo "usage: lighty-dl install|update|verify|remove APPID" >&2; exit 2 ;;
+esac

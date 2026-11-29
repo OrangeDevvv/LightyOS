@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+. /usr/lib/lighty/steamlib.sh
+
+pkill -x steam 2>/dev/null || true
+gamescope -e -- steam &
+gs=$!
+
+t=0
+until acct=$(steam_login_complete); do
+    sleep 2
+    t=$((t + 2))
+    if [ "$t" -ge 900 ]; then
+        steam -shutdown >/dev/null 2>&1 || true
+        wait "$gs" 2>/dev/null || true
+        exit 1
+    fi
+done
+sleep 8
+steam -shutdown >/dev/null 2>&1 || true
+t=0
+while pgrep -x steam >/dev/null 2>&1 && [ "$t" -lt 30 ]; do
+    sleep 1
+    t=$((t + 1))
+done
+pkill -KILL -x steam 2>/dev/null || true
+wait "$gs" 2>/dev/null || true
+conf_set "$CONF_DIR/steam.conf" client_user "$acct"
+printf '%s\n' "$acct"

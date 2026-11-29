@@ -1,0 +1,2 @@
+%wheel ALL=(root) NOPASSWD: /usr/lib/lighty/lighty-sys
+Defaults:%wheel !requiretty

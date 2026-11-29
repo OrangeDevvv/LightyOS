@@ -1,0 +1,34 @@
+AppID : 440, change number : 123/0, last change : Mon Jan 1 00:00:00 2024
+"440"
+{
+	"common"
+	{
+		"name"		"Team Fortress 2"
+		"oslist"		"windows,macos,linux"
+	}
+	"config"
+	{
+		"installdir"		"Team Fortress 2"
+		"launch"
+		{
+			"0"
+			{
+				"executable"		"hl2.exe"
+				"arguments"		"-steam -game tf"
+				"config"
+				{
+					"oslist"		"windows"
+				}
+			}
+			"1"
+			{
+				"executable"		"hl2.sh"
+				"arguments"		"-game tf -steam"
+				"config"
+				{
+					"oslist"		"linux"
+				}
+			}
+		}
+	}
+}

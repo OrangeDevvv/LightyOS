@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 022
+
+GRUB_DEFAULTS=/etc/default/grub
+UPDATE_DIR=/var/lib/lighty/update
+CONF=/etc/lighty/update.conf
+PUBKEY=/usr/share/lighty/update.pub
+KEEP_FILE=/usr/share/lighty/preserve.list
+FILES_LIST=/usr/share/lighty/files.list
+
+fail() { printf 'lighty-sys: %s\n' "$*" >&2; exit 1; }
+
+need_args() { [ "$#" -eq "$1" ] || fail "bad argument count"; }
+
+cmd_governor() {
+    case ${1:-} in performance | powersave | schedutil | ondemand) ;; *) fail "invalid governor" ;; esac
+    local f
+    for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_governor; do
+        [ -w "$f" ] || continue
+        printf '%s\n' "$1" >"$f" 2>/dev/null || true
+    done
+}
+
+cmd_mitigations() {
+    case ${1:-} in on | off) ;; *) fail "invalid value" ;; esac
+    [ -f "$GRUB_DEFAULTS" ] || fail "no grub defaults"
+    local tmp
+    tmp=$(mktemp)
+    sed -E 's/ ?mitigations=[a-z,=]+//' "$GRUB_DEFAULTS" >"$tmp"
+    if [ "$1" = off ]; then
+        sed -E 's/^(GRUB_CMDLINE_LINUX_DEFAULT=")([^"]*)"/\1\2 mitigations=off"/' "$tmp" >"$GRUB_DEFAULTS"
+    else
+        cat "$tmp" >"$GRUB_DEFAULTS"
+    fi
+    rm -f "$tmp"
+    grub-mkconfig -o /boot/grub/grub.cfg >/dev/null 2>&1
+}
+
+cmd_mitigations_state() {
+    if grep -q 'mitigations=off' /proc/cmdline; then echo off; else echo on; fi
+}
+
+grub_entries() {
+    awk -F"'" '/^menuentry / { print $2 }' /boot/grub/grub.cfg
+}
+
+cmd_list_os() {
+    local i=0 line
+    while IFS= read -r line; do
+        printf '%s\t%s\n' "$i" "$line"
+        i=$((i + 1))
+    done < <(grub_entries)
+}
+
+cmd_reboot_os() {
+    case ${1:-} in '' | *[!0-9]*) fail "invalid index" ;; esac
+    local count
+    count=$(grub_entries | wc -l)
+    [ "$1" -lt "$count" ] || fail "index out of range"
+    grub-reboot "$1"
+    systemctl reboot
+}
+
+cmd_reboot() { systemctl reboot; }
+cmd_poweroff() { systemctl poweroff; }
+
+read_conf() {
+    UPDATE_URL=""
+    [ -f "$CONF" ] && while IFS='=' read -r k v; do
+        [ "$k" = url ] && UPDATE_URL=$v
+    done <"$CONF"
+    case $UPDATE_URL in https://*) ;; *) fail "update url must be https" ;; esac
+    case $UPDATE_URL in *[!A-Za-z0-9._~:/?#@!\&+,%=-]*) fail "invalid characters in url" ;; esac
+    UPDATE_URL=${UPDATE_URL%/}
+}
+
+verify_sig() {
+    local file=$1 sig=$2
+    [ -f "$PUBKEY" ] || fail "no update public key installed"
+    openssl pkeyutl -verify -pubin -inkey "$PUBKEY" -rawin -in "$file" -sigfile "$sig" >/dev/null 2>&1 || fail "signature verification failed"
+}
+
+cmd_update_check() {
+    read_conf
+    mkdir -p "$UPDATE_DIR"
+    curl -fsSL --proto '=https' --max-time 30 "$UPDATE_URL/latest.txt" -o "$UPDATE_DIR/latest.txt"
+    curl -fsSL --proto '=https' --max-time 30 "$UPDATE_URL/latest.txt.sig" -o "$UPDATE_DIR/latest.txt.sig"
+    verify_sig "$UPDATE_DIR/latest.txt" "$UPDATE_DIR/latest.txt.sig"
+    local ver name sum cur
+    read -r ver name sum <"$UPDATE_DIR/latest.txt"
+    case $ver in *[!0-9.]*) fail "bad version" ;; esac
+    cur=$(cat /usr/share/lighty/version)
+    printf '%s\t%s\n' "$cur" "$ver"
+}
+
+cmd_update_apply() {
+    read_conf
+    cmd_update_check >/dev/null
+    local ver name sum cur
+    read -r ver name sum <"$UPDATE_DIR/latest.txt"
+    cur=$(cat /usr/share/lighty/version)
+    [ "$ver" != "$cur" ] || fail "already up to date"
+    case $name in */* | '' | *[!A-Za-z0-9._-]*) fail "bad image name" ;; esac
+    case $sum in *[!0-9a-f]* | '') fail "bad checksum" ;; esac
+    [ "${#sum}" -eq 64 ] || fail "bad checksum length"
+    local img=$UPDATE_DIR/$name
+    curl -fL --proto '=https' --max-time 7200 -C - "$UPDATE_URL/$name" -o "$img"
+    [ "$(sha256sum "$img" | cut -d' ' -f1)" = "$sum" ] || { rm -f "$img"; fail "image checksum mismatch"; }
+    local stage=/.lighty-new
+    rm -rf "$stage"
+    mkdir -p "$stage"
+    unsquashfs -n -f -d "$stage" "$img" >/dev/null
+    [ -x "$stage/usr/bin/lighty" ] || fail "invalid image"
+    local newlist=$stage/usr/share/lighty/files.list
+    local old
+    for old in usr boot; do
+        [ -d "$stage/$old" ] && cp -af --remove-destination "$stage/$old/." "/$old/"
+    done
+    local f
+    for f in "$stage"/etc/*; do
+        [ -e "/etc/$(basename "$f")" ] || cp -a "$f" /etc/
+    done
+    if [ -f "$FILES_LIST" ] && [ -f "$newlist" ]; then
+        comm -23 <(sort "$FILES_LIST") <(sort "$newlist") | while IFS= read -r p; do
+            case $p in /usr/* | /boot/vmlinuz-* | /boot/initramfs-* | /lib/modules/*) ;; *) continue ;; esac
+            if [ -f "$KEEP_FILE" ] && grep -qxF "$p" "$KEEP_FILE"; then continue; fi
+            rm -f -- "$p"
+        done
+    fi
+    rm -rf "$stage" "$img"
+    local kver
+    kver=$(ls /lib/modules | sort -V | tail -n1)
+    [ -f "/boot/initramfs-$kver.img" ] || cp /usr/share/lighty/initramfs.img "/boot/initramfs-$kver.img" 2>/dev/null || true
+    grub-mkconfig -o /boot/grub/grub.cfg >/dev/null 2>&1
+    ldconfig
+    sync
+    printf '%s\n' "$ver" >/usr/share/lighty/version
+    : >/var/lib/lighty/pending-reboot
+    printf 'updated to %s\n' "$ver"
+}
+
+cmd_nvidia_setup() {
+    printf 'blacklist nouveau\noptions nvidia_drm modeset=1 fbdev=1\n' >/etc/modprobe.d/nvidia.conf
+}
+
+[ "$#" -ge 1 ] || fail "usage: lighty-sys <command> [arg]"
+c=$1
+shift
+case $c in
+    governor) need_args 1 "$@"; cmd_governor "$@" ;;
+    mitigations) need_args 1 "$@"; cmd_mitigations "$@" ;;
+    mitigations-state) need_args 0 "$@"; cmd_mitigations_state ;;
+    list-os) need_args 0 "$@"; cmd_list_os ;;
+    reboot-os) need_args 1 "$@"; cmd_reboot_os "$@" ;;
+    reboot) need_args 0 "$@"; cmd_reboot ;;
+    poweroff) need_args 0 "$@"; cmd_poweroff ;;
+    update-check) need_args 0 "$@"; cmd_update_check ;;
+    update-apply) need_args 0 "$@"; cmd_update_apply ;;
+    nvidia-setup) need_args 0 "$@"; cmd_nvidia_setup ;;
+    *) fail "unknown command" ;;
+esac

@@ -1,0 +1,11 @@
+use_shadow = OFF
+use_colors = ON
+screen_color = (WHITE,BLACK,OFF)
+dialog_color = (WHITE,BLACK,OFF)
+title_color = (CYAN,BLACK,ON)
+border_color = (CYAN,BLACK,ON)
+button_active_color = (BLACK,CYAN,ON)
+item_selected_color = (BLACK,CYAN,ON)
+tag_selected_color = (BLACK,CYAN,ON)
+menubox_border_color = (CYAN,BLACK,ON)
+backtitle_color = (CYAN,BLACK,ON)

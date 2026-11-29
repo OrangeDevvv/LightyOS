@@ -1,0 +1,4 @@
+#!/bin/sh
+export TERM=linux
+setfont ter-v16n 2>/dev/null || true
+exec /usr/lib/lighty/installer

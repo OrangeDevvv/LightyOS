@@ -1,0 +1,378 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+. /usr/lib/lighty/disklib.sh
+
+MEDIUM=${LIGHTY_MEDIUM:-/run/lighty/medium}
+SQUASH=$MEDIUM/lighty.squashfs
+TARGET=/mnt/target
+LOG=/tmp/lighty-install.log
+BACKUP_DIR=/tmp/lighty-ptbackup
+export DIALOGRC=/usr/lib/lighty/dialogrc
+BT="LightyOS installer"
+
+: >"$LOG"
+
+say() { printf '%s\n' "$*" >>"$LOG"; }
+run() { say "+ $*"; "$@" >>"$LOG" 2>&1; }
+msg() { dialog --backtitle "$BT" --msgbox "$1" 12 70; }
+yesno() { dialog --backtitle "$BT" --yesno "$1" 14 70; }
+die() { dialog --backtitle "$BT" --title "Installation failed" --msgbox "$1\n\nLog: $LOG" 12 70; cleanup; exit 1; }
+
+cleanup() {
+    umount -R "$TARGET" 2>/dev/null || true
+}
+
+ask_keymap() {
+    local maps items=() m
+    maps=$(find /usr/share/keymaps -name '*.map*' 2>/dev/null | sed -E 's#.*/##; s#\.map.*##' | sort -u)
+    [ -n "$maps" ] || { KEYMAP=us; return; }
+    for m in $maps; do items+=("$m" ""); done
+    KEYMAP=$(dialog --backtitle "$BT" --default-item us --menu "Keyboard layout" 22 50 14 "${items[@]}" 3>&1 1>&2 2>&3) || exit 0
+    loadkeys "$KEYMAP" >/dev/null 2>&1 || true
+}
+
+ask_disk() {
+    local items=() name size model
+    while IFS=$'\t' read -r name size model; do
+        items+=("$name" "$(dl_human "$size") $model")
+    done < <(dl_list_disks)
+    [ "${#items[@]}" -gt 0 ] || { msg "No installable disk was found."; exit 1; }
+    DISK=$(dialog --backtitle "$BT" --menu "Select the target disk (the boot USB is hidden)" 18 70 8 "${items[@]}" 3>&1 1>&2 2>&3) || exit 0
+}
+
+show_detected() {
+    local text="" kind part
+    DETECTED=$(dl_detect_systems "$DISK")
+    HAS_WINDOWS=0
+    HAS_BITLOCKER=0
+    while IFS=$'\t' read -r kind part; do
+        [ -n "$kind" ] || continue
+        case $kind in
+            windows | windows-esp) HAS_WINDOWS=1; text="${text}Windows detected on $part\n" ;;
+            bitlocker) HAS_BITLOCKER=1; BITLOCKER_PART=$part; text="${text}BitLocker volume on $part (cannot be resized)\n" ;;
+            linux) text="${text}Linux filesystem on $part\n" ;;
+            ntfs-data) text="${text}NTFS data partition on $part\n" ;;
+        esac
+    done <<<"$DETECTED"
+    if command -v os-prober >/dev/null 2>&1; then
+        local osp
+        osp=$(os-prober 2>/dev/null | awk -F: '{ print $2 " on " $1 }')
+        [ -n "$osp" ] && text="${text}os-prober: $osp\n"
+    fi
+    [ -n "$text" ] || text="No existing operating systems were found.\n"
+    msg "Detected on $DISK:\n\n$text"
+}
+
+ask_mode() {
+    local items=("alongside" "Install alongside existing systems (RECOMMENDED)" "erase" "Erase entire disk (NOT recommended)")
+    MODE=$(dialog --backtitle "$BT" --menu "Installation type" 12 70 2 "${items[@]}" 3>&1 1>&2 2>&3) || exit 0
+}
+
+confirm_erase() {
+    local typed
+    typed=$(dialog --backtitle "$BT" --inputbox "ALL DATA on $DISK will be destroyed.\nType the disk name ($DISK) to confirm:" 11 60 3>&1 1>&2 2>&3) || exit 0
+    [ "$typed" = "$DISK" ] || { msg "Name did not match. Nothing was changed."; exit 0; }
+}
+
+pick_size_gb() {
+    local max_gb=$1 free_gb=$2 shr_gb=$3 gb
+    while :; do
+        gb=$(dialog --backtitle "$BT" --inputbox "Free unallocated space: ${free_gb} GB\nSpace that can be reclaimed by shrinking: ${shr_gb} GB\n\nHow many GB for LightyOS (system + games)? Minimum 8, maximum ${max_gb}." 13 70 "$((max_gb < 100 ? max_gb : 100))" 3>&1 1>&2 2>&3) || exit 0
+        case $gb in '' | *[!0-9]*) continue ;; esac
+        [ "$gb" -ge 8 ] && [ "$gb" -le "$max_gb" ] && { WANT_GB=$gb; return; }
+    done
+}
+
+plan_alongside() {
+    UEFI=0
+    dl_is_uefi && UEFI=1
+    if [ "$UEFI" = 1 ] && [ "$(dl_table_type "$DISK")" != gpt ]; then
+        msg "This system booted in UEFI mode but the disk uses $(dl_table_type "$DISK"). UEFI requires GPT. Use 'Erase entire disk' or boot in BIOS mode."
+        exit 1
+    fi
+    local largest free_b=0 best_part="" best_shr=0 part shr kind
+    largest=$(dl_free_regions "$DISK" | dl_largest_free)
+    [ -n "$largest" ] && free_b=${largest##*$'\t'}
+    while IFS=$'\t' read -r kind part; do
+        case $kind in
+            bitlocker) continue ;;
+            windows | ntfs-data | linux)
+                shr=$(dl_shrinkable_bytes "$part")
+                if [ "$shr" -gt "$best_shr" ]; then best_shr=$shr; best_part=$part; fi
+                ;;
+        esac
+    done <<<"$DETECTED"
+    local ntfs_reason=""
+    if [ -z "$best_part" ] && [ "$free_b" -lt $((8 * 1073741824)) ]; then
+        local p out
+        for p in $(printf '%s\n' "$DETECTED" | awk -F'\t' '$1 == "windows" { print $2 }'); do
+            out=$(dl_ntfs_info "$p" || true)
+            ntfs_reason=$(dl_ntfs_blocked_reason "$out" || true)
+        done
+        if [ "$HAS_BITLOCKER" = 1 ]; then
+            msg "BitLocker is enabled on $BITLOCKER_PART. Decrypt it from Windows first or free unallocated space, then retry."
+        elif [ -n "$ntfs_reason" ]; then
+            msg "$ntfs_reason"
+        else
+            msg "Not enough free or reclaimable space for LightyOS (need at least 8 GB)."
+        fi
+        exit 1
+    fi
+    local reserve=$((UEFI == 1 ? 600 * 1048576 : 4 * 1048576))
+    local max_b=$((free_b + best_shr - reserve - 512 * 1048576))
+    [ "$max_b" -ge $((8 * 1073741824)) ] || { msg "Not enough usable space (need at least 8 GB)."; exit 1; }
+    pick_size_gb $((max_b / 1073741824)) $((free_b / 1073741824)) $((best_shr / 1073741824))
+    WANT_B=$((WANT_GB * 1073741824))
+    SHRINK_PART=""
+    if [ "$free_b" -lt $((WANT_B + reserve)) ]; then
+        SHRINK_PART=$best_part
+        SHRINK_TAKE=$((WANT_B + reserve - free_b))
+    fi
+}
+
+ask_system() {
+    HOSTNAME_NEW=$(dialog --backtitle "$BT" --inputbox "Hostname" 9 50 lighty 3>&1 1>&2 2>&3) || exit 0
+    case $HOSTNAME_NEW in '' | *[!a-zA-Z0-9-]*) HOSTNAME_NEW=lighty ;; esac
+    while :; do
+        USERNAME=$(dialog --backtitle "$BT" --inputbox "Username (lowercase letters and digits)" 9 50 3>&1 1>&2 2>&3) || exit 0
+        case $USERNAME in '' | [!a-z]* | *[!a-z0-9_]*) msg "Invalid username."; continue ;; esac
+        [ "${#USERNAME}" -le 32 ] || continue
+        break
+    done
+    while :; do
+        PASS1=$(dialog --backtitle "$BT" --insecure --passwordbox "Password for $USERNAME" 9 50 3>&1 1>&2 2>&3) || exit 0
+        PASS2=$(dialog --backtitle "$BT" --insecure --passwordbox "Repeat password" 9 50 3>&1 1>&2 2>&3) || exit 0
+        [ -n "$PASS1" ] && [ "$PASS1" = "$PASS2" ] && break
+        msg "Passwords are empty or do not match."
+    done
+    local zones items=() z
+    zones=$(cd /usr/share/zoneinfo 2>/dev/null && find . -mindepth 2 -type f ! -path './posix/*' ! -path './right/*' | sed 's#^\./##' | sort)
+    if [ -n "$zones" ]; then
+        for z in $zones; do items+=("$z" ""); done
+        TZ_NEW=$(dialog --backtitle "$BT" --default-item UTC --menu "Time zone" 22 60 14 "${items[@]}" 3>&1 1>&2 2>&3) || exit 0
+    else
+        TZ_NEW=UTC
+    fi
+    MITIGATIONS_OFF=0
+    if yesno "Enable 'Max performance' (mitigations=off)?\n\nThis disables CPU security mitigations (Spectre/Meltdown family). It can raise game performance slightly but makes the system less secure.\n\nRecommended: No."; then
+        MITIGATIONS_OFF=1
+    fi
+    LOCAL_RTC=$HAS_WINDOWS
+}
+
+summary() {
+    local text="Disk: $DISK\nMode: $MODE\n"
+    [ "$MODE" = alongside ] && text="${text}LightyOS size: ${WANT_GB} GB\n"
+    [ -n "${SHRINK_PART:-}" ] && text="${text}Shrink: $SHRINK_PART by $(dl_human "$SHRINK_TAKE")\n"
+    text="${text}Boot mode: $([ "$UEFI" = 1 ] && echo UEFI || echo BIOS)\nHostname: $HOSTNAME_NEW\nUser: $USERNAME\nTime zone: $TZ_NEW\nKeymap: $KEYMAP\nmitigations=off: $([ "$MITIGATIONS_OFF" = 1 ] && echo yes || echo no)\n\nThe partition table will be backed up first.\nProceed?"
+    dialog --backtitle "$BT" --title "Summary" --yesno "$text" 20 70
+}
+
+partition_alongside() {
+    dl_backup_table "$DISK" "$BACKUP_DIR"
+    if [ -n "$SHRINK_PART" ]; then
+        local cur new
+        cur=$(dl_part_size_bytes "$SHRINK_PART")
+        new=$(dl_shrink_target "$cur" "$SHRINK_TAKE")
+        say "shrinking $SHRINK_PART from $cur to $new"
+        dl_shrink_part "$SHRINK_PART" "$new" >>"$LOG" 2>&1 || die "Shrinking $SHRINK_PART failed. The partition table backup is in $BACKUP_DIR."
+    fi
+    local region start sectors ss
+    ss=$(blockdev --getss "$DISK")
+    region=$(dl_free_regions "$DISK" | dl_largest_free)
+    start=${region%%$'\t'*}
+    ESP_PART=""
+    ESP_NEW=0
+    if [ "$UEFI" = 1 ]; then
+        ESP_PART=$(dl_esp_parts "$DISK" | head -n1)
+        if [ -z "$ESP_PART" ]; then
+            ESP_PART=$(dl_add_part "$DISK" "$start" $((512 * 1048576 / ss)) U) || die "Could not create the EFI system partition."
+            ESP_NEW=1
+            dl_mkfs_esp "$ESP_PART" >>"$LOG" 2>&1 || die "Could not format the EFI system partition."
+            region=$(dl_free_regions "$DISK" | dl_largest_free)
+            start=${region%%$'\t'*}
+        fi
+    elif [ "$(dl_table_type "$DISK")" = gpt ]; then
+        local bb
+        bb=$(dl_add_part "$DISK" "$start" $((1048576 / ss)) "$DL_BIOSBOOT_GUID") || die "Could not create the BIOS boot partition."
+        say "bios boot $bb"
+        region=$(dl_free_regions "$DISK" | dl_largest_free)
+        start=${region%%$'\t'*}
+    fi
+    sectors=$((WANT_B / ss))
+    ROOT_PART=$(dl_add_part "$DISK" "$start" "$sectors" L) || die "Could not create the root partition."
+}
+
+partition_erase() {
+    dl_backup_table "$DISK" "$BACKUP_DIR"
+    dl_wipe_disk "$DISK"
+    dl_layout_erase "$DISK" "$UEFI"
+    if [ "$UEFI" = 1 ]; then
+        ESP_PART=$(dl_part_path "$DISK" 1)
+        ROOT_PART=$(dl_part_path "$DISK" 2)
+        ESP_NEW=1
+        dl_mkfs_esp "$ESP_PART" >>"$LOG" 2>&1 || die "Could not format the EFI system partition."
+    else
+        ESP_PART=""
+        ROOT_PART=$(dl_part_path "$DISK" 2)
+    fi
+}
+
+copy_system() {
+    mkdir -p "$TARGET"
+    dl_mkfs_root "$ROOT_PART" >>"$LOG" 2>&1 || die "mkfs failed on $ROOT_PART."
+    mount -o noatime,commit=60 "$ROOT_PART" "$TARGET" || die "Could not mount $ROOT_PART."
+    mkdir -p "$TARGET/efi" "$TARGET/boot"
+    if [ -n "$ESP_PART" ]; then
+        mount "$ESP_PART" "$TARGET/efi" || die "Could not mount the EFI system partition."
+    fi
+    unsquashfs -f -n -percentage -d "$TARGET" "$SQUASH" 2>>"$LOG" | tr '\r' '\n' | awk '/^[0-9]+$/ { print "XXX"; print $1; print "Copying system image..."; print "XXX"; fflush() }' | dialog --backtitle "$BT" --title "Installing" --gauge "Copying system image..." 8 70 0
+    [ -x "$TARGET/usr/bin/lighty" ] || die "The system image did not extract correctly."
+}
+
+mount_chroot() {
+    mount --bind /dev "$TARGET/dev"
+    mount -t devpts devpts "$TARGET/dev/pts" 2>/dev/null || true
+    mount -t proc proc "$TARGET/proc"
+    mount -t sysfs sys "$TARGET/sys"
+    mount -t tmpfs tmpfs "$TARGET/run"
+    if [ -d /sys/firmware/efi/efivars ]; then
+        mount --bind /sys/firmware/efi/efivars "$TARGET/sys/firmware/efi/efivars" 2>/dev/null || true
+    fi
+}
+
+target_run() {
+    run chroot "$TARGET" "$@"
+}
+
+nvidia_class() {
+    local id dec best=none
+    for id in $(lspci -Dn 2>/dev/null | awk '$2 ~ /^03/ && $3 ~ /^10de:/ { split($3, a, ":"); print a[2] }'); do
+        dec=$((16#$id))
+        if [ "$dec" -ge $((16#1e00)) ]; then best=supported; elif [ "$best" = none ]; then best=legacy; fi
+    done
+    printf '%s
+' "$best"
+}
+
+setup_nvidia() {
+    case $(nvidia_class) in
+        supported)
+            if [ -f "$MEDIUM/nvidia.tar.zst" ]; then
+                say "installing NVIDIA driver package"
+                tar --zstd -xf "$MEDIUM/nvidia.tar.zst" -C "$TARGET" >>"$LOG" 2>&1 || say "nvidia extract failed"
+                target_run depmod -a
+            fi
+            ;;
+        legacy)
+            msg "An older NVIDIA GPU (before Turing / GTX 16xx and RTX 20xx) was detected. The proprietary driver 590+ does not support it. LightyOS will use the open nouveau driver, which has limited gaming performance."
+            ;;
+    esac
+}
+
+configure_system() {
+    local root_uuid esp_uuid cmdline
+    mkdir -p "$TARGET/etc/lighty" "$TARGET/var/lib"
+    root_uuid=$(dl_uuid "$ROOT_PART")
+    {
+        printf 'UUID=%s / ext4 noatime,commit=60 0 1\n' "$root_uuid"
+        if [ -n "$ESP_PART" ]; then
+            esp_uuid=$(dl_uuid "$ESP_PART")
+            printf 'UUID=%s /efi vfat umask=0077,noatime 0 2\n' "$esp_uuid"
+        fi
+    } >"$TARGET/etc/fstab"
+    printf '%s\n' "$HOSTNAME_NEW" >"$TARGET/etc/hostname"
+    printf '127.0.0.1 localhost\n127.0.1.1 %s\n::1 localhost\n' "$HOSTNAME_NEW" >"$TARGET/etc/hosts"
+    printf 'LANG=en_US.UTF-8\n' >"$TARGET/etc/locale.conf"
+    printf 'KEYMAP=%s\nFONT=ter-v16n\n' "$KEYMAP" >"$TARGET/etc/vconsole.conf"
+    ln -sf "/usr/share/zoneinfo/$TZ_NEW" "$TARGET/etc/localtime"
+    if [ "$LOCAL_RTC" = 1 ]; then
+        printf '0.0 0 0.0\n0\nLOCAL\n' >"$TARGET/etc/adjtime"
+    else
+        printf '0.0 0 0.0\n0\nUTC\n' >"$TARGET/etc/adjtime"
+    fi
+    rm -f "$TARGET/etc/machine-id"
+    target_run systemd-machine-id-setup
+    target_run useradd -m -s /bin/bash -G video,render,input,audio,lp,netdev,wheel "$USERNAME"
+    printf '%s:%s\n' "$USERNAME" "$PASS1" | chroot "$TARGET" chpasswd
+    printf 'root:*\n' | chroot "$TARGET" chpasswd -e
+    printf '%s\n' "$USERNAME" >"$TARGET/etc/lighty/user"
+    mkdir -p "$TARGET/etc/systemd/system/getty@tty1.service.d"
+    printf '[Service]\nExecStart=\nExecStart=-/sbin/agetty -o "-p -f -- \\\\u" --noclear --autologin %s %%I $TERM\nType=idle\n' "$USERNAME" >"$TARGET/etc/systemd/system/getty@tty1.service.d/autologin.conf"
+    printf '%s\n' "$USERNAME" >"$TARGET/var/lib/lighty-firstboot"
+    cmdline="quiet loglevel=3 nowatchdog split_lock_detect=off zswap.enabled=0"
+    [ "$MITIGATIONS_OFF" = 1 ] && cmdline="$cmdline mitigations=off"
+    {
+        printf 'GRUB_DEFAULT=saved\nGRUB_SAVEDEFAULT=false\nGRUB_TIMEOUT=3\nGRUB_DISTRIBUTOR=LightyOS\n'
+        printf 'GRUB_CMDLINE_LINUX_DEFAULT="%s"\nGRUB_CMDLINE_LINUX=""\n' "$cmdline"
+        printf 'GRUB_DISABLE_OS_PROBER=false\nGRUB_DISABLE_SUBMENU=y\nGRUB_DISABLE_RECOVERY=true\nGRUB_TERMINAL_OUTPUT=console\n'
+    } >"$TARGET/etc/default/grub"
+    setup_nvidia
+    mkdir -p "$TARGET/etc/lighty"
+    [ "$HAS_WINDOWS" = 1 ] && : >"$TARGET/etc/lighty/has-other-os"
+    return 0
+}
+
+make_initramfs() {
+    local kver
+    kver=$(ls "$TARGET/lib/modules" | head -n1)
+    cp "$MEDIUM/initramfs.img" "$TARGET/boot/initramfs-$kver.img"
+    [ -f "$TARGET/boot/vmlinuz-$kver" ] || cp "$MEDIUM/vmlinuz" "$TARGET/boot/vmlinuz-$kver"
+}
+
+install_grub() {
+    if [ "$UEFI" = 1 ]; then
+        local extra=""
+        [ "$MODE" = erase ] && extra="--removable"
+        target_run grub-install --target=x86_64-efi --efi-directory=/efi --bootloader-id=LightyOS --no-nvram $extra || die "grub-install (UEFI) failed."
+        if [ "$MODE" != erase ]; then
+            target_run efibootmgr -c -d "$DISK" -p "$(dl_part_number "$ESP_PART")" -L LightyOS -l '\EFI\LightyOS\grubx64.efi' || say "efibootmgr failed (non-fatal)"
+        fi
+    else
+        target_run grub-install --target=i386-pc "$DISK" || die "grub-install (BIOS) failed."
+    fi
+    target_run grub-mkconfig -o /boot/grub/grub.cfg || die "grub-mkconfig failed."
+    if [ "$HAS_WINDOWS" = 1 ] && ! grep -qi 'windows' "$TARGET/boot/grub/grub.cfg"; then
+        msg "Warning: Windows was detected but GRUB did not list it. LightyOS is installed; see $LOG."
+    fi
+}
+
+do_install() {
+    {
+        say "start install: mode=$MODE disk=$DISK"
+        if [ "$MODE" = erase ]; then partition_erase; else partition_alongside; fi
+        copy_system
+        mount_chroot
+        configure_system
+        make_initramfs
+        install_grub
+    }
+    sync
+    cleanup
+}
+
+main() {
+    [ -f "$SQUASH" ] || { msg "System image not found at $SQUASH."; exit 1; }
+    ask_keymap
+    ask_disk
+    show_detected
+    ask_mode
+    UEFI=0
+    dl_is_uefi && UEFI=1
+    SHRINK_PART=""
+    SHRINK_TAKE=0
+    WANT_GB=0
+    if [ "$MODE" = erase ]; then
+        confirm_erase
+    else
+        plan_alongside
+    fi
+    ask_system
+    summary || exit 0
+    do_install
+    dialog --backtitle "$BT" --msgbox "LightyOS is installed. Remove the installation medium and reboot." 8 60
+    systemctl reboot
+}
+
+main "$@"
