@@ -95,6 +95,7 @@ def title_of(t):
 
 
 def name_version(title):
+    title = re.sub(r"\s+", "-", title.split(" - ")[0]).strip() if " from " in title else title
     m = re.match(r"^([A-Za-z0-9_.+:]+(?:-[A-Za-z_+][A-Za-z0-9_.+:]*)*)-([0-9][^\s]*)", title)
     if m:
         return m.group(1), m.group(2)
@@ -233,6 +234,7 @@ def lfs_sources(path):
 
 
 def find_lfs_source(name, version, sources):
+    name = {"Libelf-from-Elfutils": "elfutils"}.get(name, name)
     pref = ("%s-%s." % (name.replace("::", "-"), version)).lower()
     for k, v in sources.items():
         if k.startswith(pref):
