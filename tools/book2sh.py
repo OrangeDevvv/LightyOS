@@ -37,6 +37,8 @@ DROP_LINES = [
     r"^\s*systemctl\s+(disable|enable|start|stop|daemon-reload)",
     r"^\s*grep\s+(-[a-zA-Z]+\s+)*['\"]?\^?FAIL",
     r"^\s*tzselect\s*$",
+    r"^\s*ABI=32 \./configure \.\.\.\s*$",
+    r"^\s*awk .*gmp-check-log",
     r"^\s*passwd\s+",
 ]
 
