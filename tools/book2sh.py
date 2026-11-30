@@ -239,6 +239,10 @@ def find_lfs_source(name, version, sources):
     for k, v in sources.items():
         if k.startswith(pref):
             return v
+    low = name.lower()
+    for k, v in sources.items():
+        if k.startswith(low + "-") and ("-%s." % version) in k and "-doc-" not in k:
+            return v
     return None
 
 
