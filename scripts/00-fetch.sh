@@ -15,7 +15,7 @@ fetch_one() {
     f=$SRC_CACHE/$base
     want=$(awk -v n="$base" '$2 == n || $2 == "*" n {print $1; exit}' "$md5")
     pkg=${base%%-[0-9]*}
-    for try in 1 2 3 4; do
+    for try in 1 2 3 4 5; do
         if [ -s "$f" ]; then
             [ -n "$want" ] || return 0
             got=$(md5sum "$f" | cut -d' ' -f1)
@@ -23,6 +23,7 @@ fetch_one() {
             rm -f "$f"
         fi
         case $try in
+            2) mirror="https://ftp.osuosl.org/pub/lfs/lfs-packages/13.0/$base" ;;
             3) mirror="https://ftp.gnu.org/gnu/$pkg/$base" ;;
             4) mirror="https://ftpmirror.gnu.org/$pkg/$base" ;;
             *) mirror=$url ;;
@@ -53,9 +54,7 @@ xargs -r python3 -I "$LIGHTY_ROOT/tools/book2sh.py" sources <"$CACHE/extra.pages
 while IFS= read -r line; do
     url=${line%%[[:space:]]*}
     case $url in http*) ;; *) continue ;; esac
-    f=$SRC_CACHE/$(basename "$url")
-    [ -s "$f" ] && continue
-    if curl -fL --retry 5 --retry-delay 3 -o "$f.part" "$url"; then mv "$f.part" "$f"; else warn "failed: $url"; fi
+    fetch_one "$url"
 done <"$CACHE/extra.sources"
 
 done_mark 00-fetch
