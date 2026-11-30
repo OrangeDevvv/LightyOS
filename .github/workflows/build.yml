@@ -16,6 +16,10 @@ on:
     paths-ignore:
       - README.md
 
+concurrency:
+  group: build
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
