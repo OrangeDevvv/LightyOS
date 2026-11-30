@@ -270,7 +270,7 @@ def gen_script(ref, wget_list, subst_dir):
         tarball = os.path.basename(urllib.parse.urlparse(url).path)
         if re.search(r"\.(tar\.(gz|xz|bz2|zst|lz)|tgz|tbz2|txz)$", tarball):
             lines.append('tarball="$LIGHTY_SRC/%s"' % tarball)
-            lines.append('top=$(tar -tf "$tarball" 2>/dev/null | sed -n \'1{s,/.*,,;p}\')')
+            lines.append('top=$(tar -tf "$tarball" 2>/dev/null | sed -n \'1{s,/.*,,;p}\') || true')
             lines.append('[ -n "$top" ] || { echo "cannot read $tarball" >&2; exit 1; }')
             lines.append('rm -rf "$LIGHTY_SRC/$top"')
             lines.append('tar -xf "$tarball"')
