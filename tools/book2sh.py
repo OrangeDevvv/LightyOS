@@ -16,7 +16,7 @@ BOOKS = {
 }
 
 TEST_PATTERNS = [
-    r"\bmake\s+(-k\s+)?(check|test|tests|testsuite)\b",
+    r"\bmake\s+(-k\s+)?(check|test|tests|testsuite|test_harness)\b",
     r"\bmake\s+-C\s+\S+\s+(check|test)\b",
     r"\bninja\s+(-C\s+\S+\s+)?test\b",
     r"\bmeson\s+test\b",
