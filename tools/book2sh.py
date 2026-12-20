@@ -234,14 +234,14 @@ def lfs_sources(path):
 
 
 def find_lfs_source(name, version, sources):
-    name = {"Libelf-from-Elfutils": "elfutils"}.get(name, name)
+    name = {"Libelf-from-Elfutils": "elfutils", "D-Bus": "dbus"}.get(name, name)
     pref = ("%s-%s." % (name.replace("::", "-"), version)).lower()
     for k, v in sources.items():
-        if k.startswith(pref):
+        if k.replace("_", "-").startswith(pref):
             return v
     low = name.lower()
     for k, v in sources.items():
-        if k.startswith(low + "-") and ("-%s." % version) in k and "-doc-" not in k:
+        if k.replace("_", "-").startswith(low + "-") and ("-%s." % version) in k and "-doc-" not in k:
             return v
     return None
 
