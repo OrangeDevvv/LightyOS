@@ -26,6 +26,8 @@ TEST_PATTERNS = [
     r"\bninja\s+(-C\s+\S+\s+)?test\b",
     r"\bmeson\s+test\b",
     r"\bctest\b",
+    r"\btests/run\.sh\b",
+    r"^\s*\./(run_?)?tests?(\.sh)?\b",
     r"\bsu\s+tester\b",
     r"\bchown\s+(-R\s+)?tester\b",
     r"\btest\.log\b",
