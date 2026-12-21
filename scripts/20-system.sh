@@ -91,6 +91,8 @@ export NINJAJOBS="$JOBS"
 export CFLAGS="$LIGHTY_CFLAGS"
 export CXXFLAGS="$LIGHTY_CFLAGS"
 export PATH=/usr/bin:/usr/sbin
+export XORG_PREFIX=/usr
+export XORG_CONFIG="--prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-static"
 . /lighty/pkg.sh
 EOF
 cp "$LIGHTY_ROOT/lib/pkg.sh" "$LFS/lighty/pkg.sh"

@@ -29,3 +29,8 @@ docbook
 asciidoc
 sphinx
 valgrind
+bash-profile
+cuda
+cuda-r580
+opencl-sdk
+whatnow

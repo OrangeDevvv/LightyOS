@@ -16,7 +16,12 @@ BOOKS = {
 }
 
 TEST_PATTERNS = [
-    r"\bmake\s+(-k\s+)?(check|test|tests|testsuite|test_harness)\b",
+    r"\bmake\b[^\n]*\b(check[-\w]*|test|tests|testsuite|test_harness|installcheck|distcheck)\b",
+    r"\bgroupadd\s+.*\bdummy\b",
+    r"\bgroupdel\s+dummy\b",
+    r"\buseradd\s+.*\btester\b",
+    r"\buserdel\s+tester\b",
+    r"\bdummy:x:",
     r"\bmake\s+-C\s+\S+\s+(check|test)\b",
     r"\bninja\s+(-C\s+\S+\s+)?test\b",
     r"\bmeson\s+test\b",
@@ -37,6 +42,8 @@ DROP_LINES = [
     r"^\s*systemctl\s+(disable|enable|start|stop|daemon-reload)",
     r"^\s*grep\s+(-[a-zA-Z]+\s+)*['\"]?\^?FAIL",
     r"^\s*tzselect\s*$",
+    r"^\s*bash\s+-e\s*$",
+    r"^\s*exit\s*$",
     r"^\s*ABI=32 \./configure \.\.\.\s*$",
     r"^\s*awk .*gmp-check-log",
     r"^\s*passwd\s+",
@@ -114,7 +121,7 @@ def sections(t):
 
 def install_blocks(t):
     secs = sections(t)
-    chosen = [p for h, p in secs if re.search(r"install|32-bit|^[0-9.]+ *building|configuring glibc", h, re.I) and not re.search(r"depend|explanation|content", h, re.I)]
+    chosen = [p for h, p in secs if re.search(r"install|32-bit|^[0-9.]+ *building|configuring glibc|^downloading (xorg|vulkan)", h, re.I) and not re.search(r"depend|explanation|content", h, re.I)]
     if not chosen:
         body = t
         cut = re.search(r'<h2 class="sect2">\s*(Command Explanations|Contents|Configuration)', body)
@@ -139,6 +146,7 @@ def is_test_block(b):
 
 
 def clean_block(b):
+    b = re.sub(r"grep -v '\^#' (\S+) \| wget -i- -c \\\s*\n\s*-B \S+", lambda m: "grep -v '^#' %s | while read -r f; do cp \"$LIGHTY_SRC/$(basename \"$f\")\" .; done" % m.group(1), b)
     lines = []
     for ln in b.split("\n"):
         if any(re.match(p, ln) for p in DROP_LINES):
@@ -152,7 +160,7 @@ def downloads(t):
     md5 = None
     for m in re.finditer(r"<li[^>]*>(.*?)</li>", t, re.S):
         item = m.group(1)
-        txt = re.sub(r"\s+", " ", strip_tags(item))
+        txt = re.sub(r"\s+", " ", strip_tags(item)).strip()
         if re.search(r"Download MD5 sum", txt):
             mm = re.search(r"([0-9a-f]{32})", txt)
             if mm:
@@ -327,6 +335,17 @@ def cmd_sources(a):
                 print("%s\t-" % e)
 
 
+def cmd_list(a):
+    t = fetch(page_url(a.page))
+    m = re.search(r'<pre class="userinput"[^>]*>(.*?)</pre>', t, re.S)
+    b = re.search(r"-B\s+(https?://\S+)", strip_tags(t))
+    base = b.group(1) if b else ""
+    for ln in strip_tags(m.group(1)).split(chr(10)):
+        ln = ln.strip()
+        if re.search(r"\.(tar\.[a-z0-9]+|tgz)$", ln) and not ln.startswith("#"):
+            print(base + ln)
+
+
 def cmd_check(a):
     bad = 0
     for ref in a.pages:
@@ -360,6 +379,9 @@ def main():
     s.add_argument("--wget-list")
     s.add_argument("pages", nargs="+")
     s.set_defaults(fn=cmd_sources)
+    x = sp.add_parser("list")
+    x.add_argument("page")
+    x.set_defaults(fn=cmd_list)
     c = sp.add_parser("check")
     c.add_argument("pages", nargs="+")
     c.set_defaults(fn=cmd_check)

@@ -57,4 +57,9 @@ while IFS= read -r line; do
     fetch_one "$url"
 done <"$CACHE/extra.sources"
 
+while IFS= read -r url; do
+    [ -n "$url" ] || continue
+    fetch_one "$url"
+done < <(book2sh list glfs:core/x7lib.html; book2sh list glfs:core/vulkan-sdk.html)
+
 done_mark 00-fetch
