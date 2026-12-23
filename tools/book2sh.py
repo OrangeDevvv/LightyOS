@@ -174,7 +174,8 @@ def downloads(t):
                 md5 = mm.group(1)
         if re.search(r"Download( \((HTTP|FTP)\))?:|Required patch|Additional download", txt):
             for a in re.finditer(r'href=\s*"(https?://[^"]+)"', item):
-                urls.append((a.group(1), txt))
+                if not a.group(1).endswith("/"):
+                    urls.append((a.group(1), txt))
     main = None
     extra = []
     for u, txt in urls:
