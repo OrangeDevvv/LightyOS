@@ -8,8 +8,11 @@ mount_kernfs
 
 fetch() {
     local url=$1 out=$2
-    [ -s "$SRC_CACHE/$out" ] || curl -fL --retry 5 --retry-delay 3 -o "$SRC_CACHE/$out.part" "$url"
-    [ -s "$SRC_CACHE/$out.part" ] && mv "$SRC_CACHE/$out.part" "$SRC_CACHE/$out"
+    if ! valid_download "$SRC_CACHE/$out"; then
+        curl -fL --retry 5 --retry-delay 3 -o "$SRC_CACHE/$out.part" "$url"
+        valid_download "$SRC_CACHE/$out.part" "$out" || die "unusable download: $url"
+        mv "$SRC_CACHE/$out.part" "$SRC_CACHE/$out"
+    fi
     cp "$SRC_CACHE/$out" "$LFS/sources/$out"
 }
 

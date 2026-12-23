@@ -25,6 +25,14 @@ is_done() { [ -f "$STATE/$1.done" ] && [ -z "${FORCE:-}" ]; }
 
 slug_of() { printf '%s' "$1" | sed 's#[:/]#-#g; s#\.html$##'; }
 
+valid_download() {
+    [ -s "$1" ] || return 1
+    case ${2:-$1} in
+        *.tar.* | *.tgz | *.tbz2 | *.txz) tar -tf "$1" >/dev/null 2>&1 ;;
+        *) ! head -c 256 "$1" | grep -qiE '<!doctype html|<html' ;;
+    esac
+}
+
 book2sh() { python3 -I "$LIGHTY_ROOT/tools/book2sh.py" "$@"; }
 
 chroot_run() {

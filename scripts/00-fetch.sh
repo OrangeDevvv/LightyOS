@@ -9,6 +9,8 @@ md5=$CACHE/md5sums
 [ -s "$wl" ] || curl -fsSL "$MLFS_WGET" -o "$wl"
 [ -s "$md5" ] || curl -fsSL "$MLFS_MD5" -o "$md5"
 
+failed=()
+
 fetch_one() {
     local url=$1 f want got base pkg try mirror
     base=$(basename "$url")
@@ -16,21 +18,21 @@ fetch_one() {
     want=$(awk -v n="$base" '$2 == n || $2 == "*" n {print $1; exit}' "$md5")
     pkg=${base%%-[0-9]*}
     for try in 1 2 3 4 5; do
-        if [ -s "$f" ]; then
+        if valid_download "$f"; then
             [ -n "$want" ] || return 0
             got=$(md5sum "$f" | cut -d' ' -f1)
             [ "$got" = "$want" ] && return 0
-            rm -f "$f"
         fi
+        rm -f "$f"
         case $try in
             2) mirror="https://ftp.osuosl.org/pub/lfs/lfs-packages/13.0/$base" ;;
             3) mirror="https://ftp.gnu.org/gnu/$pkg/$base" ;;
             4) mirror="https://ftpmirror.gnu.org/$pkg/$base" ;;
             *) mirror=$url ;;
         esac
-        if curl -fL --retry 5 --retry-delay 3 -A "Mozilla/5.0" -o "$f.part" "$mirror"; then mv "$f.part" "$f"; else rm -f "$f.part"; fi
+        if curl -fL --retry 5 --retry-delay 3 -o "$f.part" "$mirror"; then mv "$f.part" "$f"; else rm -f "$f.part"; fi
     done
-    [ -s "$f" ] || { warn "failed: $url"; return 0; }
+    valid_download "$f" || { rm -f "$f"; warn "failed: $url"; failed+=("$url"); return 0; }
     if [ -n "$want" ]; then
         got=$(md5sum "$f" | cut -d' ' -f1)
         [ "$got" = "$want" ] || warn "checksum mismatch: $base"
@@ -61,5 +63,7 @@ while IFS= read -r url; do
     [ -n "$url" ] || continue
     fetch_one "$url"
 done < <(book2sh list glfs:core/x7lib.html; book2sh list glfs:core/vulkan-sdk.html)
+
+[ "${#failed[@]}" -eq 0 ] || die "unusable downloads: ${failed[*]}"
 
 done_mark 00-fetch
