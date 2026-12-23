@@ -52,3 +52,5 @@ lighty_pkg_audit() {
 lighty_pkg_restore() {
     tar --zstd -xpf "$1" -C /
 }
+
+as_root() { "$@"; }

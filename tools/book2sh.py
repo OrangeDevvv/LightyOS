@@ -23,6 +23,10 @@ TEST_PATTERNS = [
     r"\buserdel\s+tester\b",
     r"\bdummy:x:",
     r"\bmake\s+-C\s+\S+\s+(check|test)\b",
+    r"\bmake\s+(-[a-zA-Z]\d*\s+)*(\w+=\S+\s+)*(check|check-root|test_harness)\b",
+    r"^\s*bash\s+tests/run\.sh",
+    r"^\s*groupadd\s+-g\s+102\s+dummy",
+    r"^\s*groupdel\s+dummy",
     r"\bninja\s+(-C\s+\S+\s+)?test\b",
     r"\bmeson\s+test\b",
     r"\bctest\b",
@@ -49,6 +53,7 @@ DROP_LINES = [
     r"^\s*ABI=32 \./configure \.\.\.\s*$",
     r"^\s*awk .*gmp-check-log",
     r"^\s*passwd\s+",
+    r"^\s*exit\s*$",
 ]
 
 

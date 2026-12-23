@@ -294,7 +294,11 @@ configure_system() {
     fi
     rm -f "$TARGET/etc/machine-id"
     target_run systemd-machine-id-setup
-    target_run useradd -m -s /bin/bash -G video,render,input,audio,lp,netdev,wheel "$USERNAME"
+    local g groups=""
+    for g in video render input audio lp netdev wheel; do
+        if chroot "$TARGET" getent group "$g" >/dev/null; then groups="${groups:+$groups,}$g"; fi
+    done
+    target_run useradd -m -s /bin/bash -G "$groups" "$USERNAME"
     printf '%s:%s\n' "$USERNAME" "$PASS1" | chroot "$TARGET" chpasswd
     printf 'root:*\n' | chroot "$TARGET" chpasswd -e
     printf '%s\n' "$USERNAME" >"$TARGET/etc/lighty/user"
@@ -328,6 +332,10 @@ install_grub() {
         target_run grub-install --target=x86_64-efi --efi-directory=/efi --bootloader-id=LightyOS --no-nvram $extra || die "grub-install (UEFI) failed."
         if [ "$MODE" != erase ]; then
             target_run efibootmgr -c -d "$DISK" -p "$(dl_part_number "$ESP_PART")" -L LightyOS -l '\EFI\LightyOS\grubx64.efi' || say "efibootmgr failed (non-fatal)"
+            if [ ! -e "$TARGET/efi/EFI/BOOT/BOOTX64.EFI" ]; then
+                mkdir -p "$TARGET/efi/EFI/BOOT"
+                cp "$TARGET/efi/EFI/LightyOS/grubx64.efi" "$TARGET/efi/EFI/BOOT/BOOTX64.EFI"
+            fi
         fi
     else
         target_run grub-install --target=i386-pc "$DISK" || die "grub-install (BIOS) failed."

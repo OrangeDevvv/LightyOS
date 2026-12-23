@@ -33,7 +33,8 @@ dl_list_disks() {
     boot=$(dl_boot_disk)
     lsblk -dnbpo NAME,SIZE,MODEL,TYPE,RM | while read -r name size rest; do
         case $rest in *disk*) ;; *) continue ;; esac
-        case $name in /dev/loop* | /dev/zram* | /dev/sr* | /dev/ram*) continue ;; esac
+        case $name in /dev/loop* | /dev/zram* | /dev/sr* | /dev/ram* | /dev/fd*) continue ;; esac
+        [ "${size:-0}" -gt 0 ] || continue
         [ "$name" = "$boot" ] && continue
         printf '%s\t%s\t%s\n' "$name" "$size" "${rest%% disk*}"
     done

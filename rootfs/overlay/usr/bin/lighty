@@ -9,8 +9,8 @@ SYS="sudo -n /usr/lib/lighty/lighty-sys"
 mkdir -p "$GAMES_DIR"
 
 dlg() { dialog --backtitle "$BT" "$@" 3>&1 1>&2 2>&3; }
-info() { dialog --backtitle "$BT" --msgbox "$1" 12 70; }
-ask() { dialog --backtitle "$BT" --yesno "$1" 10 70; }
+info() { dialog --backtitle "$BT" --msgbox "$1" 12 70 3>&1 1>&2 2>&3; }
+ask() { dialog --backtitle "$BT" --yesno "$1" 10 70 3>&1 1>&2 2>&3; }
 pause() { printf '\nPress Enter to continue...'; read -r _; }
 
 pick_game() {
