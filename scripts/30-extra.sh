@@ -16,6 +16,7 @@ fetch() {
     cp "$SRC_CACHE/$out" "$LFS/sources/$out"
 }
 
+fetch https://github.com/mesonbuild/meson/releases/download/1.12.0/meson-1.12.0.tar.gz meson-1.12.0.tar.gz
 fetch https://invisible-island.net/archives/dialog/dialog-1.3-20260721.tgz dialog-1.3-20260721.tgz
 fetch https://xorg.freedesktop.org/archive/individual/app/xkbcomp-1.5.0.tar.xz xkbcomp-1.5.0.tar.xz
 fetch https://github.com/plougher/squashfs-tools/archive/refs/tags/4.7.5.tar.gz squashfs-tools-4.7.5.tar.gz
@@ -35,6 +36,18 @@ if [ ! -s "$SRC_CACHE/gamescope.tar.zst" ]; then
 fi
 cp "$SRC_CACHE/gamescope.tar.zst" "$SRC_CACHE/gamescope.version" "$LFS/sources/"
 
+run_recipe() {
+    local r=$1
+    if [ -f "$STATE/recipe-$r.done" ] && [ -z "${FORCE:-}" ]; then return 0; fi
+    log "recipe: $r"
+    install -m755 "$LIGHTY_ROOT/recipes/$r.sh" "$LFS/lighty/recipe-$r.sh"
+    chroot_run "/lighty/recipe-$r.sh" >"$BUILD/recipe-$r.log" 2>&1 || { tail -n 40 "$BUILD/recipe-$r.log"; die "recipe failed: $r (log: $BUILD/recipe-$r.log)"; }
+    : >"$STATE/recipe-$r.done"
+}
+
+cp -n "$SRC_CACHE"/* "$LFS/sources/" 2>/dev/null || true
+run_recipe meson
+
 mapfile -t pages <"$CACHE/extra.pages"
 for p in "${pages[@]}"; do
     [ -n "$p" ] || continue
@@ -49,11 +62,7 @@ done
 
 mapfile -t recipes < <(grep -v '^$' "$LIGHTY_ROOT/config/recipes.list")
 for r in "${recipes[@]}"; do
-    [ -f "$STATE/recipe-$r.done" ] && [ -z "${FORCE:-}" ] && continue
-    log "recipe: $r"
-    install -m755 "$LIGHTY_ROOT/recipes/$r.sh" "$LFS/lighty/recipe-$r.sh"
-    chroot_run "/lighty/recipe-$r.sh" >"$BUILD/recipe-$r.log" 2>&1 || { tail -n 40 "$BUILD/recipe-$r.log"; die "recipe failed: $r (log: $BUILD/recipe-$r.log)"; }
-    : >"$STATE/recipe-$r.done"
+    run_recipe "$r"
 done
 
 done_mark 30-extra

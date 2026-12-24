@@ -47,6 +47,22 @@ jobs:
           path: build/cache
           key: sources-${{ github.run_id }}
           restore-keys: sources-
+      - name: Restore build state
+        uses: actions/cache/restore@v4
+        with:
+          path: build-state.tar.zst
+          key: state-v1-${{ github.run_id }}
+          restore-keys: state-v1-
+      - name: Unpack build state
+        run: |
+          if [ -f build-state.tar.zst ]; then
+            sudo mkdir -p build
+            sudo tar --zstd --xattrs --xattrs-include='*' --numeric-owner -xpf build-state.tar.zst -C build
+            sudo rm -f build-state.tar.zst
+            for s in 00-fetch 30-extra 50-firmware 60-steam 70-nvidia 80-rootfs 90-initramfs 95-iso; do
+              sudo rm -f "build/state/$s.done"
+            done
+          fi
       - name: Install build host packages
         run: sudo bash tools/setup-host.sh
       - name: Build
@@ -56,13 +72,28 @@ jobs:
         run: |
           args=(--inside)
           if [ -n "$FROM_STAGE" ]; then args+=(--from "$FROM_STAGE"); fi
-          sudo env LIGHTY_MARCH="$LIGHTY_MARCH" bash ./build.sh "${args[@]}"
+          sudo timeout --kill-after=5m 295m env LIGHTY_MARCH="$LIGHTY_MARCH" bash ./build.sh "${args[@]}"
       - name: Save source cache
         if: always()
         uses: actions/cache/save@v4
         with:
           path: build/cache
           key: sources-${{ github.run_id }}
+      - name: Pack build state
+        if: always()
+        run: |
+          [ -d build/state ] || exit 0
+          findmnt -rn -o TARGET | grep -F "$PWD/build/lfs/" | sort -r | xargs -r sudo umount -l
+          sudo tar -I 'zstd -T0 -3' --xattrs --xattrs-include='*' --numeric-owner --one-file-system \
+            --exclude='lfs/sources/*' --exclude='lfs/tmp/*' -cf build-state.tar.zst -C build lfs state
+          sudo chmod 644 build-state.tar.zst
+          ls -lh build-state.tar.zst
+      - name: Save build state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: build-state.tar.zst
+          key: state-v1-${{ github.run_id }}
       - name: Collect logs
         if: always()
         run: |
