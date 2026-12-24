@@ -25,6 +25,8 @@ is_done() { [ -f "$STATE/$1.done" ] && [ -z "${FORCE:-}" ]; }
 
 slug_of() { printf '%s' "$1" | sed 's#[:/]#-#g; s#\.html$##'; }
 
+CURL_LIMITS=(--connect-timeout 20 --speed-limit 1000 --speed-time 60 --retry 3 --retry-delay 5)
+
 valid_download() {
     [ -s "$1" ] || return 1
     case ${2:-$1} in

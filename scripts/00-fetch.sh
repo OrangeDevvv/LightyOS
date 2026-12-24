@@ -12,25 +12,25 @@ md5=$CACHE/md5sums
 failed=()
 
 fetch_one() {
-    local url=$1 f want got base pkg try mirror
+    local url=$1 f want got base mirror
+    local -a mirrors=()
     base=$(basename "$url")
     f=$SRC_CACHE/$base
     want=$(awk -v n="$base" '$2 == n || $2 == "*" n {print $1; exit}' "$md5")
-    pkg=${base%%-[0-9]*}
-    for try in 1 2 3 4 5; do
+    case $url in
+        https://ftp.gnu.org/gnu/* | http://ftp.gnu.org/gnu/*)
+            mirrors+=("https://mirrors.kernel.org/gnu/${url#*//ftp.gnu.org/gnu/}" "https://ftpmirror.gnu.org/${url#*//ftp.gnu.org/gnu/}")
+            ;;
+    esac
+    mirrors+=("$url" "https://ftp.osuosl.org/pub/lfs/lfs-packages/13.0/$base" "$url")
+    for mirror in "${mirrors[@]}"; do
         if valid_download "$f"; then
             [ -n "$want" ] || return 0
             got=$(md5sum "$f" | cut -d' ' -f1)
             [ "$got" = "$want" ] && return 0
         fi
         rm -f "$f"
-        case $try in
-            2) mirror="https://ftp.osuosl.org/pub/lfs/lfs-packages/13.0/$base" ;;
-            3) mirror="https://ftp.gnu.org/gnu/$pkg/$base" ;;
-            4) mirror="https://ftpmirror.gnu.org/$pkg/$base" ;;
-            *) mirror=$url ;;
-        esac
-        if curl -fL --retry 5 --retry-delay 3 -o "$f.part" "$mirror"; then mv "$f.part" "$f"; else rm -f "$f.part"; fi
+        if curl -fL "${CURL_LIMITS[@]}" -o "$f.part" "$mirror"; then mv "$f.part" "$f"; else rm -f "$f.part"; fi
     done
     valid_download "$f" || { rm -f "$f"; warn "failed: $url"; failed+=("$url"); return 0; }
     if [ -n "$want" ]; then

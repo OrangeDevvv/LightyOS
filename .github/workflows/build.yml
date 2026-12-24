@@ -42,10 +42,10 @@ jobs:
           sudo docker image prune --all --force || true
           df -h /
       - name: Restore source cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: build/cache
-          key: sources-${{ hashFiles('config/**', 'tools/book2sh.py') }}
+          key: sources-${{ github.run_id }}
           restore-keys: sources-
       - name: Install build host packages
         run: sudo bash tools/setup-host.sh
@@ -57,6 +57,12 @@ jobs:
           args=(--inside)
           if [ -n "$FROM_STAGE" ]; then args+=(--from "$FROM_STAGE"); fi
           sudo env LIGHTY_MARCH="$LIGHTY_MARCH" bash ./build.sh "${args[@]}"
+      - name: Save source cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: build/cache
+          key: sources-${{ github.run_id }}
       - name: Collect logs
         if: always()
         run: |
