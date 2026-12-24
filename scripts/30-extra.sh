@@ -17,6 +17,7 @@ fetch() {
 }
 
 fetch https://invisible-island.net/archives/dialog/dialog-1.3-20260721.tgz dialog-1.3-20260721.tgz
+fetch https://xorg.freedesktop.org/archive/individual/app/xkbcomp-1.5.0.tar.xz xkbcomp-1.5.0.tar.xz
 fetch https://github.com/plougher/squashfs-tools/archive/refs/tags/4.7.5.tar.gz squashfs-tools-4.7.5.tar.gz
 fetch https://busybox.net/downloads/busybox-1.38.0.tar.bz2 busybox-1.38.0.tar.bz2
 fetch https://ftp.debian.org/debian/pool/main/o/os-prober/os-prober_1.85.tar.xz os-prober_1.85.tar.xz

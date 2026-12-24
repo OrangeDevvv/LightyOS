@@ -199,7 +199,7 @@ def dependencies(t, page_url_, kinds):
     for kind, body in groups:
         if kind not in kinds:
             continue
-        for a in re.finditer(r'<a\s+class="xref"\s+href=\s*"([^"]+)"', body):
+        for a in re.finditer(r'<a\s+class=\s*"xref"\s+href=\s*"([^"]+)"', body):
             u = urllib.parse.urljoin(page_url_, a.group(1))
             r = ref_from_url(u)
             if r and r.endswith(".html"):
@@ -280,6 +280,10 @@ def source_for(ref, t, sources):
     title = title_of(t)
     name, version = name_version(title)
     main, md5, extra = downloads(t)
+    script = "\n".join(install_blocks(t))
+    for u in re.findall(r'href=\s*"(https?://[^"]+\.(?:patch(?:\.gz)?|tar\.[a-z0-9]+|tgz))"', t):
+        if u != main and u not in extra and os.path.basename(u) in script:
+            extra.append(u)
     if main:
         return name, version, main, md5, extra
     url = find_lfs_source(name, version, sources) if sources else None
