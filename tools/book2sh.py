@@ -222,6 +222,11 @@ def key_of(ref):
     return os.path.basename(ref.split(":", 1)[1]).replace(".html", "").lower()
 
 
+def requires(ref, key):
+    url = page_url(ref)
+    return any(key_of(d) == key for d in dependencies(fetch(url), url, {"required"}))
+
+
 def resolve(roots, kinds, skips, done):
     order = []
     seen = set(key_of(d) for d in done)
@@ -232,10 +237,19 @@ def resolve(roots, kinds, skips, done):
             return
         seen.add(k)
         t = fetch(page_url(ref))
-        for d in dependencies(t, page_url(ref), kinds):
+        later = []
+        required = dependencies(t, page_url(ref), kinds & {"required"})
+        for d in required:
             visit(d)
+        for d in dependencies(t, page_url(ref), kinds - {"required"}):
+            if requires(d, k):
+                later.append(d)
+            else:
+                visit(d)
         if install_blocks(t):
             order.append(ref)
+        for d in later:
+            visit(d)
 
     for r in roots:
         visit(r)
