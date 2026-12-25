@@ -16,6 +16,7 @@ fetch() {
     cp "$SRC_CACHE/$out" "$LFS/sources/$out"
 }
 
+fetch https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-linux-x86_64-musl-static.tar.xz ccache-4.14.4-linux-x86_64-musl-static.tar.xz
 fetch https://github.com/mesonbuild/meson/releases/download/1.12.0/meson-1.12.0.tar.gz meson-1.12.0.tar.gz
 fetch https://invisible-island.net/archives/dialog/dialog-1.3-20260721.tgz dialog-1.3-20260721.tgz
 fetch https://xorg.freedesktop.org/archive/individual/app/xkbcomp-1.5.0.tar.xz xkbcomp-1.5.0.tar.xz
@@ -46,6 +47,17 @@ run_recipe() {
 }
 
 cp -n "$SRC_CACHE"/* "$LFS/sources/" 2>/dev/null || true
+mkdir -p "$LFS/lighty/ccache/bin" "$LFS/lighty/ccache-data"
+tar -xf "$SRC_CACHE/ccache-4.14.4-linux-x86_64-musl-static.tar.xz" -C "$LFS/lighty/ccache/bin" --strip-components=1 --wildcards '*/ccache'
+for c in gcc g++ cc c++; do ln -sfn ccache "$LFS/lighty/ccache/bin/$c"; done
+if ! grep -q CCACHE_DIR "$LFS/lighty/env.sh"; then
+    cat >>"$LFS/lighty/env.sh" <<'EOF'
+export PATH=/lighty/ccache/bin:$PATH
+export CCACHE_DIR=/lighty/ccache-data
+export CCACHE_MAXSIZE=3G
+EOF
+fi
+
 run_recipe meson
 
 mapfile -t pages <"$CACHE/extra.pages"

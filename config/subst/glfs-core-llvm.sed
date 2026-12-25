@@ -1,0 +1,1 @@
+s/"X86;host;AMDGPU;NVPTX"/"X86;AMDGPU"/g
