@@ -18,7 +18,7 @@ mapfile -t uid_filter < <(printf '!\n-uid\n%s\n' "${uids[@]}")
 mapfile -t gid_filter < <(printf '!\n-gid\n%s\n' "${gids[@]}")
 find "$R" -xdev "${uid_filter[@]}" -exec chown -h root {} +
 find "$R" -xdev "${gid_filter[@]}" -exec chgrp -h root {} +
-for f in usr/bin/lighty usr/bin/lighty-play usr/bin/lighty-steam-run usr/bin/lighty-steam-login usr/lib/lighty/installer usr/lib/lighty/lighty-sys usr/lib/lighty/lighty-dl usr/lib/lighty/live-session; do
+for f in usr/bin/lighty usr/bin/lighty-play usr/bin/lighty-steam-run usr/bin/lighty-steam-login usr/bin/lighty-steam-library usr/lib/lighty/installer usr/lib/lighty/lighty-sys usr/lib/lighty/live-session; do
     [ -f "$R/$f" ] && chmod 755 "$R/$f"
 done
 chmod 440 "$R/etc/sudoers.d/lighty"
@@ -30,8 +30,6 @@ printf 'lighty\n' >"$R/etc/hostname"
 printf 'LANG=en_US.UTF-8\n' >"$R/etc/locale.conf"
 printf 'KEYMAP=us\nFONT=ter-v16n\n' >"$R/etc/vconsole.conf"
 ln -sf /usr/share/zoneinfo/UTC "$R/etc/localtime"
-mkdir -p "$R/var/lib"
-: >"$R/var/lib/lighty-firstboot"
 
 chroot "$R" /usr/sbin/pwconv
 chroot "$R" /usr/sbin/grpconv

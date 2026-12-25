@@ -304,7 +304,6 @@ configure_system() {
     printf '%s\n' "$USERNAME" >"$TARGET/etc/lighty/user"
     mkdir -p "$TARGET/etc/systemd/system/getty@tty1.service.d"
     printf '[Service]\nExecStart=\nExecStart=-/sbin/agetty -o "-p -f -- \\\\u" --noclear --autologin %s %%I $TERM\nType=idle\n' "$USERNAME" >"$TARGET/etc/systemd/system/getty@tty1.service.d/autologin.conf"
-    printf '%s\n' "$USERNAME" >"$TARGET/var/lib/lighty-firstboot"
     cmdline="quiet loglevel=3 nowatchdog split_lock_detect=off zswap.enabled=0"
     [ "$MITIGATIONS_OFF" = 1 ] && cmdline="$cmdline mitigations=off"
     mkdir -p "$TARGET/etc/default"

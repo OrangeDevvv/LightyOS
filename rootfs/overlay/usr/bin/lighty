@@ -6,7 +6,6 @@ set -uo pipefail
 export DIALOGRC=/usr/lib/lighty/dialogrc
 BT="LightyOS $(cat /usr/share/lighty/version 2>/dev/null)"
 SYS="sudo -n /usr/lib/lighty/lighty-sys"
-mkdir -p "$GAMES_DIR"
 
 dlg() { dialog --backtitle "$BT" "$@" 3>&1 1>&2 2>&3; }
 info() { dialog --backtitle "$BT" --msgbox "$1" 12 70 3>&1 1>&2 2>&3; }
@@ -19,7 +18,7 @@ pick_game() {
         items+=("$id" "$name")
     done < <(list_games)
     if [ "${#items[@]}" -eq 0 ]; then
-        info "No games installed yet. Use 'Install game' first."
+        info "No games installed yet. Use 'Download games' first."
         return 1
     fi
     dlg --menu "$1" 20 70 12 "${items[@]}"
@@ -32,103 +31,23 @@ menu_play() {
     lighty-play "$id" || { printf '\nGame exited with an error.\n'; pause; }
 }
 
-run_gauge() {
-    local title=$1
-    shift
-    "$@" 2>/dev/null | dialog --backtitle "$BT" --title "$title" --gauge "Starting..." 8 70 0
-    return "${PIPESTATUS[0]}"
-}
-
-menu_install() {
-    if [ -z "$(steam_user)" ]; then
-        info "Set up your Steam account first (Steam account > SteamCMD login)."
-        return 0
-    fi
-    local term id
-    term=$(dlg --inputbox "Game name or AppID" 9 60) || return 0
-    [ -n "$term" ] || return 0
-    if valid_appid "$term"; then
-        id=$term
-    else
-        local enc results items=() i n
-        enc=$(printf '%s' "$term" | od -An -tx1 -v | tr -d '\n' | sed 's/ /%/g')
-        results=$(curl -fsSL --max-time 20 "https://store.steampowered.com/api/storesearch/?term=$enc&l=english&cc=US" | store_search_parse | head -n 15)
-        [ -n "$results" ] || { info "No results found."; return 0; }
-        while IFS=$'\t' read -r i n; do items+=("$i" "$n"); done <<<"$results"
-        id=$(dlg --menu "Search results" 22 70 15 "${items[@]}") || return 0
-    fi
+menu_download() {
+    info "Steam will open. Pick your games and install them.\n\nSteam closes by itself one minute after the downloads finish. You can also close it with Steam > Exit."
     clear
-    if lighty-dl install "$id" | dialog --backtitle "$BT" --title "Installing $id" --gauge "Starting..." 8 70 0; then
-        :
-    fi
-    if [ -f "$(game_conf "$id")" ]; then
-        info "Installed $(conf_get "$(game_conf "$id")" name)."
-    else
-        info "Installation failed."
-    fi
-}
-
-set_mode() {
-    local id=$1 cf plat cur
-    cf=$(game_conf "$id")
-    plat=$(conf_get "$cf" platform)
-    cur=$(conf_get "$cf" mode)
-    local m
-    m=$(dlg --default-item "$cur" --menu "Launch mode ($plat build)" 12 70 2 steam "Through Steam (DRM-safe, default)" direct "Direct, without Steam (no DRM only)") || return 0
-    conf_set "$cf" mode "$m"
-    if [ "$plat" = windows ] && [ "$m" = steam ]; then ensure_compat || info "Close Steam and retry to apply the Proton setting."; fi
+    lighty-steam-library || { printf '\nSteam exited with an error.\n'; pause; }
 }
 
 menu_manage() {
-    local act id
-    act=$(dlg --menu "Manage games" 16 60 7 update "Update a game" verify "Verify a game" mode "Change launch mode" remove "Uninstall a game" all "Update all games") || return 0
+    local act id name
+    act=$(dlg --menu "Manage games" 12 60 3 remove "Uninstall a game" list "Installed games") || return 0
     case $act in
-        all)
-            local gid gname
-            while IFS=$'\t' read -r gid gname; do
-                clear
-                lighty-dl update "$gid" | dialog --backtitle "$BT" --title "Updating $gname" --gauge "Starting..." 8 70 0 || true
-            done < <(list_games)
-            ;;
-        mode)
-            id=$(pick_game "Select a game") || return 0
-            set_mode "$id"
-            ;;
         remove)
             id=$(pick_game "Select a game to uninstall") || return 0
-            ask "Delete $(conf_get "$(game_conf "$id")" name) with its prefixes and shader cache?" && lighty-dl remove "$id"
+            name=$(list_games | awk -F '\t' -v id="$id" '$1 == id { print $2 }')
+            ask "Delete $name with its Proton prefix and shader cache?" && uninstall_game "$id"
             ;;
-        update | verify)
-            id=$(pick_game "Select a game") || return 0
-            clear
-            lighty-dl "$act" "$id" | dialog --backtitle "$BT" --title "${act^}: $id" --gauge "Starting..." 8 70 0 || true
-            ;;
-    esac
-}
-
-menu_account() {
-    local c
-    c=$(dlg --menu "Steam account" 14 64 4 cmd "SteamCMD login (downloads)" client "One-time Steam client login" out "Log out" ) || return 0
-    case $c in
-        cmd)
-            local u
-            u=$(dlg --inputbox "Steam account name" 9 50) || return 0
-            [ -n "$u" ] || return 0
-            case $u in *[!A-Za-z0-9_.-]*) info "Invalid account name."; return 0 ;; esac
-            clear
-            steamcmd_ensure
-            if "$CMD_DIR/steamcmd.sh" +@sSteamCmdForcePlatformType linux +login "$u" +quit; then conf_set "$CONF_DIR/steam.conf" user "$u"; info "SteamCMD login saved for $u."; else pause; fi
-            ;;
-        client)
-            clear
-            local a
-            if a=$(lighty-steam-login); then info "Steam client logged in as $a. Steam was closed."; else info "Login was not completed."; fi
-            ;;
-        out)
-            ask "Remove saved Steam logins?" || return 0
-            rm -f "$CONF_DIR/steam.conf" "$STEAM_ROOT/config/loginusers.vdf"
-            rm -rf "$CMD_DIR/config" "$HOME/.steam/steamcmd/config"
-            info "Logged out."
+        list)
+            pick_game "Installed games" >/dev/null || true
             ;;
     esac
 }
@@ -167,7 +86,7 @@ menu_update() {
 
 menu_settings() {
     local c ms
-    c=$(dlg --menu "Settings" 17 60 7 wifi "Wi-Fi (iwctl)" bt "Bluetooth controllers" audio "Audio (wpctl)" gs "gamescope options" upd "Update LightyOS" mit "Mitigations") || return 0
+    c=$(dlg --menu "Settings" 18 60 8 wifi "Wi-Fi (iwctl)" bt "Bluetooth controllers" audio "Audio (wpctl)" gs "gamescope options" upd "Update LightyOS" mit "Mitigations" term "Terminal") || return 0
     case $c in
         wifi) clear; iwctl ;;
         bt) clear; bluetoothctl ;;
@@ -181,6 +100,7 @@ menu_settings() {
             pause
             ;;
         gs) menu_gamescope ;;
+        term) clear; LIGHTY_NO_AUTO=1 bash -l ;;
         upd) menu_update ;;
         mit)
             ms=$($SYS mitigations-state 2>/dev/null || echo unknown)
@@ -213,32 +133,36 @@ menu_power() {
     esac
 }
 
-first_boot() {
-    [ -f /var/lib/lighty-firstboot ] || return 0
-    [ -f "$CONF_DIR/.firstboot-done" ] && return 0
-    if ! ping -c1 -W2 1.1.1.1 >/dev/null 2>&1; then
-        info "Welcome to LightyOS. First, connect to Wi-Fi.\n\nIn iwctl: 'station wlan0 scan', 'station wlan0 get-networks', 'station wlan0 connect SSID', then 'exit'. Wired connections work automatically."
-        clear
-        iwctl
+sign_in() {
+    info "Sign in to Steam. Tick 'Remember me'.\n\nSteam closes by itself once you are signed in."
+    clear
+    if ! lighty-steam-login >/dev/null; then
+        info "Sign-in was not completed."
     fi
-    info "Next: sign in to Steam. SteamCMD login comes first (downloads), then the one-time Steam client login."
-    menu_account
-    menu_account
-    mkdir -p "$CONF_DIR"
-    : >"$CONF_DIR/.firstboot-done"
 }
 
-first_boot
+require_login() {
+    local c
+    while ! steam_login_complete >/dev/null; do
+        c=$(dlg --no-cancel --menu "Sign in to Steam to continue" 14 60 4 login "Sign in to Steam" wifi "Wi-Fi (iwctl)" power "Power" term "Terminal") || continue
+        case $c in
+            login) sign_in ;;
+            wifi) clear; iwctl ;;
+            power) menu_power ;;
+            term) clear; LIGHTY_NO_AUTO=1 bash -l ;;
+        esac
+    done
+}
 
 while :; do
-    c=$(dlg --cancel-label "Exit" --menu "LightyOS" 18 60 8 play "Play" install "Install game" manage "Manage games" acct "Steam account" set "Settings" power "Power" term "Terminal") || exit 0
+    require_login
+    c=$(dlg --no-cancel --menu "LightyOS" 17 60 7 play "Play" download "Download games" manage "Manage games" set "Settings" power "Power" logout "Log out") || continue
     case $c in
         play) menu_play ;;
-        install) menu_install ;;
+        download) menu_download ;;
         manage) menu_manage ;;
-        acct) menu_account ;;
         set) menu_settings ;;
         power) menu_power ;;
-        term) clear; LIGHTY_NO_AUTO=1 bash -l ;;
+        logout) ask "Log out of Steam?\n\nInstalled games are kept." && steam_logout ;;
     esac
 done

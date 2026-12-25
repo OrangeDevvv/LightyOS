@@ -6,7 +6,7 @@ cd "$HERE" || exit 1
 fail=0
 
 files=(build.sh lib/*.sh scripts/*.sh recipes/*.sh tools/*.sh tests/*.sh initramfs/init rootfs/overlay/usr/bin/*
-    rootfs/overlay/usr/lib/lighty/{installer,lighty-sys,disklib.sh,steamlib.sh,vdf.sh,live-session,lighty-dl})
+    rootfs/overlay/usr/lib/lighty/{installer,lighty-sys,disklib.sh,steamlib.sh,vdf.sh,live-session})
 
 printf '== shellcheck\n'
 shellcheck -x -s bash -S warning "${files[@]}" || fail=1

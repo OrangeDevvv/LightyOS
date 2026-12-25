@@ -6,10 +6,8 @@ LIGHTY_LIB=${LIGHTY_LIB:-/usr/lib/lighty}
 STEAM_ROOT=${STEAM_ROOT:-$HOME/.local/share/Steam}
 STEAM_LIB=$STEAM_ROOT/steamapps
 STEAM_COMMON=$STEAM_LIB/common
-CMD_DIR=${CMD_DIR:-$HOME/.local/share/lighty/steamcmd}
 CONF_DIR=${CONF_DIR:-$HOME/.config/lighty}
 GAMES_DIR=$CONF_DIR/games
-STEAMCMD_URL=https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz
 
 conf_get() {
     local file=$1 key=$2
@@ -27,23 +25,9 @@ conf_set() {
     rm -f "$tmp"
 }
 
-steam_user() {
-    conf_get "$CONF_DIR/steam.conf" user
-}
-
 valid_appid() {
     case ${1:-} in '' | *[!0-9]*) return 1 ;; esac
     [ "${#1}" -le 10 ]
-}
-
-steamcmd_ensure() {
-    [ -x "$CMD_DIR/steamcmd.sh" ] && return 0
-    mkdir -p "$CMD_DIR"
-    curl -fsSL "$STEAMCMD_URL" | tar -xz -C "$CMD_DIR"
-}
-
-steamcmd_pty() {
-    script -qfec "$(printf '%q ' "$CMD_DIR/steamcmd.sh" "$@")" /dev/null
 }
 
 steam_login_complete() {
@@ -56,46 +40,59 @@ steam_login_complete() {
         END { for (i in recent) if (i in rem) { print name[i]; found = 1; exit } exit !found }'
 }
 
-store_platforms_for() {
-    curl -fsSL --max-time 20 "https://store.steampowered.com/api/appdetails?appids=$1&filters=platforms" | store_platforms
-}
-
-pick_platform() {
-    case " $1 " in
-        *" linux "*) echo linux ;;
-        *" windows "*) echo windows ;;
-        *) echo "" ;;
-    esac
-}
-
-fetch_app_info() {
-    local id=$1 user
-    user=$(steam_user)
-    [ -n "$user" ] || return 1
-    steamcmd_pty +@NoPromptForPassword 1 +login "$user" +app_info_update 1 +app_info_print "$id" +quit | tr -d '\r'
-}
-
-progress_gauge() {
-    tr '\r' '\n' | awk '
-        match($0, /progress: [0-9]+(\.[0-9]+)?/) {
-            v = substr($0, RSTART + 10, RLENGTH - 10) + 0
-            printf "XXX\n%d\n%s\nXXX\n", v, "Downloading... " int(v) "%"
-            fflush()
-        }'
-}
-
 game_conf() {
     printf '%s/%s.conf\n' "$GAMES_DIR" "$1"
 }
 
 list_games() {
-    local f id
-    [ -d "$GAMES_DIR" ] || return 0
-    for f in "$GAMES_DIR"/*.conf; do
-        [ -f "$f" ] || continue
-        id=$(basename "$f" .conf)
-        printf '%s\t%s\n' "$id" "$(conf_get "$f" name)"
+    local acf id name flags
+    for acf in "$STEAM_LIB"/appmanifest_*.acf; do
+        [ -f "$acf" ] || continue
+        flags=$(acf_get StateFlags <"$acf")
+        case $flags in '' | *[!0-9]*) continue ;; esac
+        [ $((flags & 4)) -ne 0 ] || continue
+        id=$(acf_get appid <"$acf")
+        name=$(acf_get name <"$acf")
+        valid_appid "$id" || continue
+        case $name in Proton* | "Steam Linux Runtime"* | "Steamworks "*) continue ;; esac
+        printf '%s\t%s\n' "$id" "$name"
     done
+}
+
+downloads_busy() {
+    local acf flags
+    for acf in "$STEAM_LIB"/appmanifest_*.acf; do
+        [ -f "$acf" ] || continue
+        flags=$(acf_get StateFlags <"$acf")
+        [ "$flags" = 4 ] || return 0
+    done
+    return 1
+}
+
+uninstall_game() {
+    local id=$1 acf dir
+    valid_appid "$id" || return 1
+    acf=$STEAM_LIB/appmanifest_$id.acf
+    [ -f "$acf" ] || return 1
+    dir=$(acf_get installdir <"$acf")
+    case $dir in '' | . | .. | */*) ;; *) rm -rf -- "${STEAM_COMMON:?}/$dir" ;; esac
+    rm -rf -- "${STEAM_LIB:?}/compatdata/$id" "${STEAM_LIB:?}/shadercache/$id"
+    rm -f -- "$acf" "$(game_conf "$id")"
+}
+
+steam_logout() {
+    rm -f -- "$STEAM_ROOT/config/loginusers.vdf" "$STEAM_ROOT/local.vdf" "$HOME/.steam/registry.vdf"
+}
+
+steam_close() {
+    local t=0
+    if pgrep -x steam >/dev/null 2>&1; then steam -shutdown >/dev/null 2>&1 || true; fi
+    while pgrep -x steam >/dev/null 2>&1 && [ "$t" -lt 30 ]; do
+        sleep 1
+        t=$((t + 1))
+    done
+    pkill -KILL -x steam 2>/dev/null || true
+    pkill -KILL -x steamwebhelper 2>/dev/null || true
 }
 
 ensure_compat() {

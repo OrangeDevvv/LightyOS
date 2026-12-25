@@ -53,62 +53,8 @@ vdf_children() {
         index($1, p) == 1 { rest = substr($1, length(p) + 1); split(rest, a, "/"); if (!(a[1] in seen)) { seen[a[1]] = 1; print a[1] } }'
 }
 
-appinfo_name() {
-    vdf_flatten | awk -F '\t' '$1 ~ /^[0-9]+\/common\/name$/ { print $2; exit }'
-}
-
-appinfo_installdir() {
-    vdf_flatten | awk -F '\t' '$1 ~ /^[0-9]+\/config\/installdir$/ { print $2; exit }'
-}
-
-appinfo_oslist() {
-    vdf_flatten | awk -F '\t' '$1 ~ /^[0-9]+\/common\/oslist$/ { print $2; exit }'
-}
-
-appinfo_launch() {
-    local want=$1
-    vdf_flatten | awk -F '\t' -v want="$want" '
-    {
-        if (match($1, /\/config\/launch\/[0-9]+\//)) {
-            idx = substr($1, RSTART + 15, RLENGTH - 16)
-            key = substr($1, RSTART + RLENGTH)
-            if (key == "executable") exe[idx] = $2
-            else if (key == "arguments") args[idx] = $2
-            else if (key == "config/oslist") os[idx] = $2
-            else if (key == "type") typ[idx] = $2
-            if (!(idx in order)) { order[idx] = ++cnt; ids[cnt] = idx }
-        }
-    }
-    END {
-        for (i = 1; i <= cnt; i++) {
-            id = ids[i]
-            if (!(id in exe)) continue
-            if (typ[id] != "" && typ[id] != "default" && typ[id] != "none") continue
-            if (os[id] == "" || index("," os[id] ",", "," want ",") > 0 || index(os[id], want) > 0) {
-                printf "%s\t%s\n", exe[id], args[id]
-                exit
-            }
-        }
-    }'
-}
-
 acf_get() {
     vdf_get "AppState/$1"
-}
-
-acf_set_installdir() {
-    local file=$1 dir=$2 tmp
-    tmp=$(mktemp)
-    awk -v d="$dir" '
-    BEGIN { gsub(/\\/, "\\\\", d); gsub(/"/, "\\\"", d) }
-    tolower($0) ~ /^[ \t]*"installdir"[ \t]+"/ {
-        match($0, /^[ \t]*"[^"]*"/)
-        printf "%s\t\t\"%s\"\n", substr($0, 1, RLENGTH), d
-        next
-    }
-    { print }' "$file" >"$tmp"
-    cat "$tmp" >"$file"
-    rm -f "$tmp"
 }
 
 compat_inject() {
@@ -145,17 +91,4 @@ compat_inject() {
     { print }' hascompat="$(grep -c '"CompatToolMapping"' "$file" || true)" "$file" >"$tmp"
     cat "$tmp" >"$file"
     rm -f "$tmp"
-}
-
-store_platforms() {
-    local json
-    json=$(cat)
-    local out=""
-    case $json in *'"windows":true'*) out="$out windows" ;; esac
-    case $json in *'"linux":true'*) out="$out linux" ;; esac
-    printf '%s\n' "${out# }"
-}
-
-store_search_parse() {
-    sed -E 's/\{"type"/\n&/g' | sed -nE 's/.*"name":"(([^"\\]|\\.)*)","id":([0-9]+).*/\3\t\1/p' | sed -E 's/\\"/"/g'
 }

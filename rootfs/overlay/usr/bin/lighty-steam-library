@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+. /usr/lib/lighty/steamlib.sh
+
+IDLE_CLOSE=${LIGHTY_IDLE_CLOSE:-60}
+log=$HOME/.cache/lighty-steam.log
+mkdir -p "$(dirname "$log")"
+ensure_compat || true
+pkill -x steam 2>/dev/null || true
+gamescope -e -- steam steam://open/games >"$log" 2>&1 &
+gs=$!
+
+downloaded=0
+idle=0
+while kill -0 "$gs" 2>/dev/null; do
+    sleep 5
+    if downloads_busy; then
+        downloaded=1
+        idle=0
+    elif [ "$downloaded" = 1 ]; then
+        idle=$((idle + 5))
+        [ "$idle" -lt "$IDLE_CLOSE" ] || break
+    fi
+done
+steam_close
+wait "$gs" 2>/dev/null || true
