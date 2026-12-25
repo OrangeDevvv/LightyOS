@@ -47,7 +47,6 @@ DOC_PATTERNS = [
     r"\bdoc/api-1\.0\b",
     r"\bDocumentation/\*",
     r"\bdoc/\*\.txt\b",
-    r"^\s*mv\s+-v\s+/usr/share/doc/",
 ]
 
 
@@ -63,6 +62,7 @@ DROP_LINES = [
     r"^\s*ABI=32 \./configure \.\.\.\s*$",
     r"^\s*awk .*gmp-check-log",
     r"^\s*passwd\s+",
+    r"^\s*mv\s+-v\s+/usr/share/doc/",
     r"^\s*exit\s*$",
 ]
 
@@ -174,6 +174,10 @@ def clean_block(b):
             continue
         lines.append(ln)
     return "\n".join(lines)
+
+
+def unchain(b):
+    return re.sub(r"[ \t]*&&[ \t]*$", "", b, flags=re.M)
 
 
 def downloads(t):
@@ -309,6 +313,8 @@ def gen_script(ref, wget_list, subst_dir):
     sources = lfs_sources(wget_list)
     name, version, url, md5, extra = source_for(ref, t, sources)
     blocks = [clean_block(b) for b in install_blocks(t) if not is_test_block(b) and not is_doc_block(b)]
+    if ref.startswith(("glfs:", "blfs:")):
+        blocks = [unchain(b) for b in blocks]
     slug = ref.replace(":", "-").replace("/", "-").replace(".html", "")
     lines = ["#!/usr/bin/env bash", 'set -eo pipefail', '. "${LIGHTY_ENV:-/lighty/env.sh}"']
     lines.append('lighty_begin "%s" "%s"' % (name, version))

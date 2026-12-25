@@ -1,1 +1,1 @@
-s/--enable-library/--enable-library --disable-obex/
+s/--enable-library/--enable-library --disable-obex --disable-manpages/
