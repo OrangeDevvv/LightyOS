@@ -149,6 +149,7 @@ ask_system() {
     local zones items=() z
     zones=$(cd /usr/share/zoneinfo 2>/dev/null && find . -mindepth 2 -type f ! -path './posix/*' ! -path './right/*' | sed 's#^\./##' | sort)
     if [ -n "$zones" ]; then
+        items=(UTC "")
         for z in $zones; do items+=("$z" ""); done
         TZ_NEW=$(dialog --backtitle "$BT" --default-item UTC --menu "Time zone" 22 60 14 "${items[@]}" 3>&1 1>&2 2>&3) || exit 0
     else

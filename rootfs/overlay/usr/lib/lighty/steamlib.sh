@@ -8,6 +8,11 @@ STEAM_LIB=$STEAM_ROOT/steamapps
 STEAM_COMMON=$STEAM_LIB/common
 CONF_DIR=${CONF_DIR:-$HOME/.config/lighty}
 GAMES_DIR=$CONF_DIR/games
+VIRTIO_GPU_DIR=${VIRTIO_GPU_DIR:-/sys/bus/virtio/drivers/virtio_gpu}
+
+if compgen -G "$VIRTIO_GPU_DIR/virtio*" >/dev/null; then
+    export MESA_LOADER_DRIVER_OVERRIDE=zink GALLIUM_DRIVER=zink
+fi
 
 conf_get() {
     local file=$1 key=$2

@@ -44,4 +44,8 @@ check uninstall_manifest no "$([ -e "$STEAM_LIB/appmanifest_440.acf" ] && echo y
 check uninstall_keeps_others yes "$([ -d "$STEAM_LIB/compatdata/730" ] && echo yes || echo no)"
 steam_logout
 check logout none "$(steam_login_complete || echo none)"
+mkdir -p "$STEAM_ROOT/virtio/virtio0"
+probe='. "$LIGHTY_LIB/steamlib.sh"; printf %s "${MESA_LOADER_DRIVER_OVERRIDE:-native}"'
+check gpu_virtual zink "$(env -u MESA_LOADER_DRIVER_OVERRIDE LIGHTY_LIB="$LIGHTY_LIB" VIRTIO_GPU_DIR="$STEAM_ROOT/virtio" bash -c "$probe")"
+check gpu_real native "$(env -u MESA_LOADER_DRIVER_OVERRIDE LIGHTY_LIB="$LIGHTY_LIB" VIRTIO_GPU_DIR="$STEAM_ROOT/none" bash -c "$probe")"
 exit "$fail"
