@@ -11,8 +11,8 @@ install -Dm755 newns /usr/lib/os-prober/newns
 install -Dm755 common.sh /usr/share/os-prober/common.sh
 for dir in os-probes os-probes/mounted os-probes/init linux-boot-probes linux-boot-probes/mounted; do
     install -dm755 "/usr/lib/$dir"
-    install -m755 "$dir"/common/* "/usr/lib/$dir"
-    if [ -d "$dir/x86" ]; then install -m755 "$dir"/x86/* "/usr/lib/$dir"; fi
+    find "$dir/common" -maxdepth 1 -type f -exec install -m755 -t "/usr/lib/$dir" {} +
+    if [ -d "$dir/x86" ]; then find "$dir/x86" -type f -exec install -m755 -t "/usr/lib/$dir" {} +; fi
 done
 install -dm755 /var/lib/os-prober
 cd /sources
