@@ -29,13 +29,16 @@ mkdir -p "$R/var/lib"
 
 sed -i 's#^root:[^:]*:#root:*:#' "$R/etc/shadow" 2>/dev/null || true
 
-for u in systemd-networkd.service systemd-resolved.service iwd.service bluetooth.service fstrim.timer lighty-perf.service; do
+for u in systemd-networkd.service systemd-resolved.service iwd.service bluetooth.service fstrim.timer lighty-perf.service lighty-live.service; do
     systemctl --root="$R" enable "$u" 2>/dev/null || warn "cannot enable $u"
 done
 systemctl --root="$R" mask systemd-networkd-wait-online.service 2>/dev/null || true
 ln -sf /run/systemd/resolve/stub-resolv.conf "$R/etc/resolv.conf"
 
 log "shrinking"
+rm -f "$R/usr/lib/locale/locale-archive"
+chroot "$R" /usr/bin/localedef -i en_US -f UTF-8 en_US.UTF-8
+chroot "$R" /usr/bin/localedef -i C -f UTF-8 C.UTF-8
 rm -rf "$R"/usr/share/{doc,man,info,gtk-doc,help} "$R"/usr/doc "$R"/usr/man
 find "$R/usr/share/locale" -mindepth 1 -maxdepth 1 ! -name 'en*' -exec rm -rf {} + 2>/dev/null || true
 rm -rf "$R/usr/share/i18n" "$R/usr/share/aclocal" "$R/usr/share/pkgconfig/.keep"
@@ -51,9 +54,12 @@ for t in gcc g++ cpp c++ cc c99 c89 gcov gcov-dump gcov-tool gcc-ar gcc-nm gcc-r
 done
 rm -rf "$R"/usr/lib/perl5 "$R"/usr/share/{automake*,autoconf,libtool,gettext*,texinfo,perl5,bison,aclocal*}
 if [ "$WITH_PYTHON" != 1 ]; then
-    rm -rf "$R"/usr/lib/python3* "$R"/usr/bin/python* "$R"/usr/bin/pydoc* "$R"/usr/bin/pip* "$R"/usr/include/python*
+    rm -rf "$R"/usr/lib/python3* "$R"/usr/bin/python* "$R"/usr/bin/pydoc* "$R"/usr/bin/pip "$R"/usr/bin/pip3 "$R"/usr/bin/pip3.* "$R"/usr/include/python*
 fi
-rm -rf "$R"/usr/share/{bash-completion,zsh,fish,vala,gdb,gcc-*,licenses,readline,tabset,terminfo/[A-Za-oq-z]*} 2>/dev/null || true
+rm -rf "$R"/usr/share/{bash-completion,zsh,fish,vala,gdb,gcc-*,licenses,readline,tabset} 2>/dev/null || true
+find "$R/usr/share/terminfo" -mindepth 2 ! -name linux ! -name 'vt100' ! -name 'vt220' ! -name 'xterm*' ! -name dumb ! -name 'screen*' -delete 2>/dev/null || true
+rm -rf "$R"/usr/bin/{llvm-*,*clang*,c-index-test,diagtool,cmake,ccmake,ctest,cpack} "$R"/usr/lib{,32}/libclang* "$R"/usr/lib{,32}/libLTO* "$R/usr/lib/clang" "$R/usr/share/gir-1.0" "$R/usr/share/vulkan/registry" "$R/usr/share/texi2any"
+[ -e "$R/usr/lib/steam/bin_steamdeps.py" ] && ln -sfn /usr/bin/true "$R/usr/lib/steam/bin_steamdeps.py"
 
 log "stripping"
 find "$R" -xdev -type f \( -perm -u+x -o -name '*.so*' -o -name '*.ko' \) -print0 2>/dev/null | while IFS= read -r -d '' f; do

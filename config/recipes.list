@@ -4,6 +4,7 @@ squashfs-tools
 busybox
 os-prober
 terminus-font
+liberation-fonts
 grub-efi
 iwd
 xcb-util-wm

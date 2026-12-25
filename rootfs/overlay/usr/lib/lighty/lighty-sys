@@ -12,7 +12,7 @@ FILES_LIST=/usr/share/lighty/files.list
 
 fail() { printf 'lighty-sys: %s\n' "$*" >&2; exit 1; }
 
-need_args() { [ "$#" -eq "$1" ] || fail "bad argument count"; }
+need_args() { [ "$(($# - 1))" -eq "$1" ] || fail "bad argument count"; }
 
 cmd_governor() {
     case ${1:-} in performance | powersave | schedutil | ondemand) ;; *) fail "invalid governor" ;; esac

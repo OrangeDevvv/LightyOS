@@ -27,3 +27,5 @@ blfs:postlfs/gptfdisk.html
 blfs:postlfs/dosfstools.html
 blfs:postlfs/efibootmgr.html
 blfs:general/pciutils.html
+blfs:general/which.html
+blfs:general/lsof.html

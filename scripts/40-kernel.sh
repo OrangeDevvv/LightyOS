@@ -4,7 +4,8 @@ set -euo pipefail
 mkdirs
 if is_done 40-kernel; then
     built=$(cat "$LFS/lighty/kernel-version")
-    if [ "$WITH_NVIDIA" != 1 ] || [ -d "$LFS/sources/linux-$built" ]; then exit 0; fi
+    if cmp -s "$LIGHTY_ROOT/kernel/lighty.config" "$LFS/lighty/lighty.config" &&
+        { [ "$WITH_NVIDIA" != 1 ] || [ -d "$LFS/sources/linux-$built" ]; }; then exit 0; fi
 fi
 trap umount_kernfs EXIT
 mount_kernfs

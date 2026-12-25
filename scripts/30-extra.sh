@@ -28,6 +28,7 @@ fetch https://ftp.debian.org/debian/pool/main/o/os-prober/os-prober_1.85.tar.xz 
 fetch https://mirrors.edge.kernel.org/pub/linux/libs/ell/ell-0.83.tar.xz ell-0.83.tar.xz
 fetch https://mirrors.edge.kernel.org/pub/linux/network/wireless/iwd-3.12.tar.xz iwd-3.12.tar.xz
 fetch https://sourceforge.net/projects/terminus-font/files/terminus-font-4.49/terminus-font-4.49.1.tar.gz/download terminus-font-4.49.1.tar.gz
+fetch https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz liberation-fonts-ttf-2.1.5.tar.gz
 
 if [ ! -s "$SRC_CACHE/gamescope.tar.zst" ] || [ ! -f "$SRC_CACHE/gamescope.wraps" ]; then
     tag=$(git ls-remote --tags --refs https://github.com/ValveSoftware/gamescope.git | sed 's#.*refs/tags/##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)

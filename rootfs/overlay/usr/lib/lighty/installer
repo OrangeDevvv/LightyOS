@@ -4,7 +4,7 @@ set -uo pipefail
 . /usr/lib/lighty/disklib.sh
 
 MEDIUM=${LIGHTY_MEDIUM:-/run/lighty/medium}
-SQUASH=$MEDIUM/lighty.squashfs
+SQUASH=$MEDIUM/lighty/rootfs.squashfs
 TARGET=/mnt/target
 LOG=/tmp/lighty-install.log
 BACKUP_DIR=/tmp/lighty-ptbackup
@@ -321,8 +321,8 @@ configure_system() {
 make_initramfs() {
     local kver
     kver=$(ls "$TARGET/lib/modules" | head -n1)
-    cp "$MEDIUM/initramfs.img" "$TARGET/boot/initramfs-$kver.img"
-    [ -f "$TARGET/boot/vmlinuz-$kver" ] || cp "$MEDIUM/vmlinuz" "$TARGET/boot/vmlinuz-$kver"
+    cp "$MEDIUM/boot/initramfs.img" "$TARGET/boot/initramfs-$kver.img"
+    [ -f "$TARGET/boot/vmlinuz-$kver" ] || cp "$MEDIUM/boot/vmlinuz" "$TARGET/boot/vmlinuz-$kver"
 }
 
 install_grub() {

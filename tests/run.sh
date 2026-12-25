@@ -12,7 +12,7 @@ printf '== shellcheck\n'
 shellcheck -x -s bash -S warning "${files[@]}" || fail=1
 
 printf '== unit tests\n'
-for t in tests/test_vdf.sh tests/test_steamlib.sh tests/test_disklib.sh; do
+for t in tests/test_vdf.sh tests/test_steamlib.sh tests/test_disklib.sh tests/test_sys.sh; do
     if bash "$t"; then printf 'PASS %s\n' "$t"; else printf 'FAIL %s\n' "$t"; fail=1; fi
 done
 
