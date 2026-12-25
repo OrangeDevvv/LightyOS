@@ -79,9 +79,11 @@ mapfile -t pages <"$CACHE/extra.pages"
 for p in "${pages[@]}"; do
     [ -n "$p" ] || continue
     s=$(slug_of "$p")
-    [ -f "$STATE/extra-$s.done" ] && [ -z "${FORCE:-}" ] && continue
-    log "extra: $p"
+    if [ -f "$STATE/extra-$s.done" ] && [ -z "${FORCE:-}" ] && [ ! -f "$LIGHTY_ROOT/config/subst/$s.sed" ]; then continue; fi
     book2sh gen --wget-list "$CACHE/wget-list-systemd" --subst-dir "$LIGHTY_ROOT/config/subst" "$p" "$SCRIPTS/extra-$s.sh"
+    if [ -f "$STATE/extra-$s.done" ] && [ -z "${FORCE:-}" ] && cmp -s "$SCRIPTS/extra-$s.sh" "$LFS/lighty/extra-$s.sh"; then continue; fi
+    rm -f "$STATE/extra-$s.done"
+    log "extra: $p"
     install -m755 "$SCRIPTS/extra-$s.sh" "$LFS/lighty/extra-$s.sh"
     chroot_run "/lighty/extra-$s.sh" >"$BUILD/extra-$s.log" 2>&1 || { tail -n 40 "$BUILD/extra-$s.log"; die "failed: $p (log: $BUILD/extra-$s.log; add it to config/skip.list if optional)"; }
     : >"$STATE/extra-$s.done"
