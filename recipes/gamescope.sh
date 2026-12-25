@@ -7,6 +7,7 @@ rm -rf gamescope-src
 mkdir gamescope-src
 tar xf gamescope.tar.zst -C gamescope-src
 cd gamescope-src
+sed -i "s/^vcs_tag = .*/vcs_tag = '$ver'/" src/meson.build
 meson setup build --prefix=/usr --buildtype=release -Dwrap_mode=nodownload -Dbenchmark=disabled -Denable_openvr_support=false -Dpipewire=enabled
 ninja -C build
 ninja -C build install
