@@ -1,0 +1,38 @@
+name: release
+
+on:
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Build run that produced the ISO
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.inputs.run_id || github.event.workflow_run.id }}
+    steps:
+      - name: Download ISO
+        run: gh run download "$RUN_ID" -n lightyos-iso -D out
+      - name: Publish release
+        run: |
+          sha=$(gh run view "$RUN_ID" --json headSha -q .headSha)
+          tag="build-$RUN_ID"
+          cd out
+          [ -s SHA256SUMS ] || sha256sum ./*.iso >SHA256SUMS
+          ls -l
+          gh release create "$tag" ./*.iso SHA256SUMS --target "$sha" --prerelease \
+            --title "LightyOS $(date -u +%Y.%m.%d) (${sha:0:7})" \
+            --notes "Automated build of ${sha:0:7}. Steam sign-in, downloads and gameplay have not been verified on real hardware yet. Write the ISO to a USB drive, or boot it in a virtual machine."
