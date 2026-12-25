@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 sys=rootfs/overlay/usr/lib/lighty/lighty-sys
 fails=0
 
