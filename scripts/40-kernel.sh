@@ -2,7 +2,10 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 mkdirs
-is_done 40-kernel && exit 0
+if is_done 40-kernel; then
+    built=$(cat "$LFS/lighty/kernel-version")
+    if [ "$WITH_NVIDIA" != 1 ] || [ -d "$LFS/sources/linux-$built" ]; then exit 0; fi
+fi
 trap umount_kernfs EXIT
 mount_kernfs
 
@@ -32,6 +35,7 @@ make x86_64_defconfig
 scripts/kconfig/merge_config.sh -m .config /lighty/lighty.config
 make olddefconfig
 make -j$JOBS
+rm -rf /lib/modules/*-lighty /boot/vmlinuz-*-lighty /boot/config-*-lighty
 make modules_install INSTALL_MOD_STRIP=1
 install -Dm644 arch/x86/boot/bzImage /boot/vmlinuz-$ver-lighty
 install -Dm644 .config /boot/config-$ver-lighty

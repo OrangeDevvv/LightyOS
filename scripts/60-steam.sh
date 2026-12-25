@@ -14,7 +14,7 @@ missing=0
 for b in steam gamescope dialog pipewire wireplumber bluetoothd iwd udevadm; do
     found=0
     for d in usr/bin usr/sbin usr/libexec usr/lib/bluetooth usr/libexec/bluetooth usr/lib/systemd; do
-        [ -e "$LFS/$d/$b" ] && found=1
+        if [ -e "$LFS/$d/$b" ] || [ -L "$LFS/$d/$b" ]; then found=1; fi
     done
     if [ "$found" -eq 0 ]; then warn "not found in image: $b"; missing=1; fi
 done
