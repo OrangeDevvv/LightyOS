@@ -23,6 +23,11 @@ for f in usr/bin/lighty usr/bin/lighty-play usr/bin/lighty-steam-run usr/bin/lig
 done
 chmod 440 "$R/etc/sudoers.d/lighty"
 
+install -m644 "$LIGHTY_ROOT/src/padkeys.c" "$R/tmp/padkeys.c"
+read -ra cflags <<<"$LIGHTY_CFLAGS"
+chroot "$R" /usr/bin/gcc "${cflags[@]}" -o /usr/lib/lighty/padkeys /tmp/padkeys.c
+rm -f "$R/tmp/padkeys.c"
+
 ver=$(cat "$LFS/lighty/kernel-version")
 printf '%s\n' "$BUILD_DATE" >"$R/usr/share/lighty/version"
 sed -i "s/^VERSION_ID=.*/VERSION_ID=$BUILD_DATE/" "$R/etc/os-release" 2>/dev/null || true
@@ -35,7 +40,7 @@ chroot "$R" /usr/sbin/pwconv
 chroot "$R" /usr/sbin/grpconv
 sed -i 's#^root:[^:]*:#root:*:#' "$R/etc/shadow"
 
-for u in systemd-networkd.service systemd-resolved.service iwd.service bluetooth.service fstrim.timer lighty-perf.service lighty-live.service; do
+for u in systemd-networkd.service systemd-resolved.service iwd.service bluetooth.service fstrim.timer lighty-perf.service lighty-live.service lighty-pad.service; do
     systemctl --root="$R" enable "$u" 2>/dev/null || warn "cannot enable $u"
 done
 systemctl --root="$R" mask systemd-networkd-wait-online.service 2>/dev/null || true

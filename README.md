@@ -5,7 +5,23 @@ It boots into a tty menu (bash + dialog) with no desktop and no session manager.
 
 ## Status
 
-Work in progress. The build scripts, installer logic and tests are written; a full image has not been built or booted yet.
+Work in progress. GitHub Actions builds the ISO and publishes it as a pre-release; it has been installed and booted in a virtual machine, but not tested on real hardware.
+
+## Controls
+
+The menu and the installer work with a keyboard or a gamepad.
+
+| Gamepad | Action |
+| --- | --- |
+| D-pad or left stick | Move |
+| A or Start | Select |
+| B | Back |
+| X | Delete |
+| Y | Space |
+| Select | Next field |
+| LB / RB | Page up / down |
+
+Text fields open an on-screen keyboard. Wi-Fi and Bluetooth controllers are set up from lists in the menu.
 
 ## Build
 

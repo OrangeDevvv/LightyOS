@@ -2,6 +2,7 @@
 set -uo pipefail
 
 . /usr/lib/lighty/disklib.sh
+. /usr/lib/lighty/netlib.sh
 
 MEDIUM=${LIGHTY_MEDIUM:-/run/lighty/medium}
 SQUASH=$MEDIUM/lighty/rootfs.squashfs
@@ -71,14 +72,14 @@ ask_mode() {
 
 confirm_erase() {
     local typed
-    typed=$(dialog --backtitle "$BT" --inputbox "ALL DATA on $DISK will be destroyed.\nType the disk name ($DISK) to confirm:" 11 60 3>&1 1>&2 2>&3) || exit 0
-    [ "$typed" = "$DISK" ] || { msg "Name did not match. Nothing was changed."; exit 0; }
+    typed=$(osk "ALL DATA on $DISK will be destroyed.\n  Type the disk name (${DISK#/dev/}) to confirm:") || exit 0
+    [ "$typed" = "${DISK#/dev/}" ] || [ "$typed" = "$DISK" ] || { msg "Name did not match. Nothing was changed."; exit 0; }
 }
 
 pick_size_gb() {
     local max_gb=$1 free_gb=$2 shr_gb=$3 gb
     while :; do
-        gb=$(dialog --backtitle "$BT" --inputbox "Free unallocated space: ${free_gb} GB\nSpace that can be reclaimed by shrinking: ${shr_gb} GB\n\nHow many GB for LightyOS (system + games)? Minimum 8, maximum ${max_gb}." 13 70 "$((max_gb < 100 ? max_gb : 100))" 3>&1 1>&2 2>&3) || exit 0
+        gb=$(osk "Free unallocated space: ${free_gb} GB\n  Space that can be reclaimed by shrinking: ${shr_gb} GB\n\n  How many GB for LightyOS (system + games)? Minimum 8, maximum ${max_gb}." "$((max_gb < 100 ? max_gb : 100))") || exit 0
         case $gb in '' | *[!0-9]*) continue ;; esac
         [ "$gb" -ge 8 ] && [ "$gb" -le "$max_gb" ] && { WANT_GB=$gb; return; }
     done
@@ -132,17 +133,17 @@ plan_alongside() {
 }
 
 ask_system() {
-    HOSTNAME_NEW=$(dialog --backtitle "$BT" --inputbox "Hostname" 9 50 lighty 3>&1 1>&2 2>&3) || exit 0
+    HOSTNAME_NEW=$(osk "Hostname" lighty) || exit 0
     case $HOSTNAME_NEW in '' | *[!a-zA-Z0-9-]*) HOSTNAME_NEW=lighty ;; esac
     while :; do
-        USERNAME=$(dialog --backtitle "$BT" --inputbox "Username (lowercase letters and digits)" 9 50 3>&1 1>&2 2>&3) || exit 0
+        USERNAME=$(osk "Username (lowercase letters and digits)") || exit 0
         case $USERNAME in '' | [!a-z]* | *[!a-z0-9_]*) msg "Invalid username."; continue ;; esac
         [ "${#USERNAME}" -le 32 ] || continue
         break
     done
     while :; do
-        PASS1=$(dialog --backtitle "$BT" --insecure --passwordbox "Password for $USERNAME" 9 50 3>&1 1>&2 2>&3) || exit 0
-        PASS2=$(dialog --backtitle "$BT" --insecure --passwordbox "Repeat password" 9 50 3>&1 1>&2 2>&3) || exit 0
+        PASS1=$(osk "Password for $USERNAME" "" 1) || exit 0
+        PASS2=$(osk "Repeat password" "" 1) || exit 0
         [ -n "$PASS1" ] && [ "$PASS1" = "$PASS2" ] && break
         msg "Passwords are empty or do not match."
     done
@@ -160,6 +161,21 @@ ask_system() {
         MITIGATIONS_OFF=1
     fi
     LOCAL_RTC=$HAS_WINDOWS
+}
+
+offer_wifi() {
+    wifi_device >/dev/null || return 0
+    dialog --backtitle "$BT" --yesno "Set up Wi-Fi now?\n\nThe connection is kept in the installed system." 10 60 || return 0
+    wifi_menu || true
+}
+
+copy_wifi() {
+    local f
+    for f in /var/lib/iwd/*.psk /var/lib/iwd/*.open; do
+        [ -f "$f" ] || continue
+        install -d -m700 "$TARGET/var/lib/iwd"
+        install -m600 "$f" "$TARGET/var/lib/iwd/"
+    done
 }
 
 summary() {
@@ -314,6 +330,7 @@ configure_system() {
         printf 'GRUB_DISABLE_OS_PROBER=false\nGRUB_DISABLE_SUBMENU=y\nGRUB_DISABLE_RECOVERY=true\nGRUB_TERMINAL_OUTPUT=console\n'
     } >"$TARGET/etc/default/grub" || die "Could not write the boot loader settings."
     setup_nvidia
+    copy_wifi
     mkdir -p "$TARGET/etc/lighty"
     [ "$HAS_WINDOWS" = 1 ] && : >"$TARGET/etc/lighty/has-other-os"
     return 0
@@ -364,6 +381,7 @@ do_install() {
 main() {
     [ -f "$SQUASH" ] || { msg "System image not found at $SQUASH."; exit 1; }
     ask_keymap
+    offer_wifi
     ask_disk
     show_detected
     ask_mode

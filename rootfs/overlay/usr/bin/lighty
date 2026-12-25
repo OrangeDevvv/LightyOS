@@ -2,6 +2,7 @@
 set -uo pipefail
 
 . /usr/lib/lighty/steamlib.sh
+. /usr/lib/lighty/netlib.sh
 
 export DIALOGRC=/usr/lib/lighty/dialogrc
 BT="LightyOS $(cat /usr/share/lighty/version 2>/dev/null)"
@@ -52,24 +53,48 @@ menu_manage() {
     esac
 }
 
+gs_pick() {
+    local f=$1 key=$2 title=$3 cur v
+    shift 3
+    local -a items=()
+    for v in "$@"; do items+=("$v" ""); done
+    cur=$(conf_get "$f" "$key")
+    v=$(dlg --default-item "${cur:-0}" --menu "$title" 20 50 12 "${items[@]}" custom "Type a value") || return 0
+    if [ "$v" = custom ]; then
+        v=$(osk "$title" "" 0) || return 0
+    fi
+    case $v in '' | *[!0-9]*) v=0 ;; esac
+    conf_set "$f" "$key" "$v"
+}
+
 menu_gamescope() {
-    local f=$CONF_DIR/gamescope.conf w h fps fsr vrr out
-    w=$(conf_get "$f" width); h=$(conf_get "$f" height); fps=$(conf_get "$f" fps)
-    fsr=$(conf_get "$f" fsr); vrr=$(conf_get "$f" vrr)
-    out=$(dialog --backtitle "$BT" --form "gamescope (0 = native/unlimited)" 14 60 5 \
-        "Internal width:" 1 1 "${w:-0}" 1 20 8 5 \
-        "Internal height:" 2 1 "${h:-0}" 2 20 8 5 \
-        "FPS limit:" 3 1 "${fps:-0}" 3 20 8 4 \
-        "FSR upscaling (0/1):" 4 1 "${fsr:-0}" 4 22 4 1 \
-        "VRR (0/1):" 5 1 "${vrr:-0}" 5 22 4 1 3>&1 1>&2 2>&3) || return 0
-    local vals=()
-    mapfile -t vals <<<"$out"
-    local k i=0
-    for k in width height fps fsr vrr; do
-        case ${vals[$i]:-0} in '' | *[!0-9]*) vals[i]=0 ;; esac
-        conf_set "$f" "$k" "${vals[$i]}"
-        i=$((i + 1))
+    local f=$CONF_DIR/gamescope.conf c w h fps fsr vrr
+    while :; do
+        w=$(conf_get "$f" width); h=$(conf_get "$f" height); fps=$(conf_get "$f" fps)
+        fsr=$(conf_get "$f" fsr); vrr=$(conf_get "$f" vrr)
+        c=$(dlg --menu "gamescope (0 = native/unlimited)" 14 60 5 \
+            width "Internal width: ${w:-0}" \
+            height "Internal height: ${h:-0}" \
+            fps "FPS limit: ${fps:-0}" \
+            fsr "FSR upscaling: ${fsr:-0}" \
+            vrr "VRR: ${vrr:-0}") || return 0
+        case $c in
+            width) gs_pick "$f" width "Internal width" 0 1280 1600 1920 2560 3840 ;;
+            height) gs_pick "$f" height "Internal height" 0 720 800 900 1080 1440 2160 ;;
+            fps) gs_pick "$f" fps "FPS limit" 0 30 40 60 90 120 144 165 240 ;;
+            fsr) conf_set "$f" fsr $((${fsr:-0} == 1 ? 0 : 1)) ;;
+            vrr) conf_set "$f" vrr $((${vrr:-0} == 1 ? 0 : 1)) ;;
+        esac
     done
+}
+
+menu_audio() {
+    local v cur
+    local -a items=()
+    for v in 0 10 20 30 40 50 60 70 80 90 100 110 125 150; do items+=("$v" ""); done
+    cur=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null) || { info "No audio output was found."; return 0; }
+    v=$(dlg --default-item 100 --menu "Volume in percent (now: ${cur#Volume: })" 20 50 12 "${items[@]}") || return 0
+    wpctl set-volume @DEFAULT_AUDIO_SINK@ "$v%"
 }
 
 menu_update() {
@@ -86,19 +111,11 @@ menu_update() {
 
 menu_settings() {
     local c ms
-    c=$(dlg --menu "Settings" 18 60 8 wifi "Wi-Fi (iwctl)" bt "Bluetooth controllers" audio "Audio (wpctl)" gs "gamescope options" upd "Update LightyOS" mit "Mitigations" term "Terminal") || return 0
+    c=$(dlg --menu "Settings" 18 60 8 wifi "Select Wi-Fi" bt "Bluetooth controller" audio "Audio (wpctl)" gs "gamescope options" upd "Update LightyOS" mit "Mitigations" term "Terminal") || return 0
     case $c in
-        wifi) clear; iwctl ;;
-        bt) clear; bluetoothctl ;;
-        audio)
-            clear
-            wpctl status
-            printf '\nVolume (0-150, empty to keep): '
-            local v
-            read -r v
-            case $v in '' | *[!0-9]*) ;; *) wpctl set-volume @DEFAULT_AUDIO_SINK@ "$((v))%" ;; esac
-            pause
-            ;;
+        wifi) wifi_menu ;;
+        bt) bt_menu ;;
+        audio) menu_audio ;;
         gs) menu_gamescope ;;
         term) clear; LIGHTY_NO_AUTO=1 bash -l ;;
         upd) menu_update ;;
@@ -134,7 +151,7 @@ menu_power() {
 }
 
 sign_in() {
-    info "Sign in to Steam. Tick 'Remember me'.\n\nSteam closes by itself once you are signed in."
+    info "Sign in to Steam. Tick 'Remember me'.\n\nSteam closes by itself once you are signed in.\n\nOnly a controller? Scan the QR code with the Steam app on your phone."
     clear
     if ! lighty-steam-login >/dev/null; then
         info "Sign-in was not completed."
@@ -144,10 +161,10 @@ sign_in() {
 require_login() {
     local c
     while ! steam_login_complete >/dev/null; do
-        c=$(dlg --no-cancel --menu "Sign in to Steam to continue" 14 60 4 login "Sign in to Steam" wifi "Wi-Fi (iwctl)" power "Power" term "Terminal") || continue
+        c=$(dlg --no-cancel --menu "Sign in to Steam to continue" 14 60 4 login "Sign in to Steam" wifi "Select Wi-Fi" power "Power" term "Terminal") || continue
         case $c in
             login) sign_in ;;
-            wifi) clear; iwctl ;;
+            wifi) wifi_menu ;;
             power) menu_power ;;
             term) clear; LIGHTY_NO_AUTO=1 bash -l ;;
         esac
