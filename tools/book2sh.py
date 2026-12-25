@@ -41,6 +41,14 @@ TEST_PATTERNS = [
     r"\bulimit\s+-s\s+-H\b",
 ]
 
+DOC_PATTERNS = [
+    r"\bdoxygen\b",
+    r"^\s*make\s+docs?\s*$",
+    r"\bdoc/api-1\.0\b",
+    r"^\s*mv\s+-v\s+/usr/share/doc/",
+]
+
+
 DROP_LINES = [
     r"^\s*exec\s+/usr/bin/bash\s+--login\s*$",
     r"^\s*exec\s+/bin/bash\s+--login\s*$",
@@ -150,6 +158,10 @@ def install_blocks(t):
 
 def is_test_block(b):
     return any(re.search(p, b) for p in TEST_PATTERNS)
+
+
+def is_doc_block(b):
+    return any(re.search(p, b, re.M) for p in DOC_PATTERNS)
 
 
 def clean_block(b):
@@ -294,7 +306,7 @@ def gen_script(ref, wget_list, subst_dir):
     t = fetch(page_url(ref))
     sources = lfs_sources(wget_list)
     name, version, url, md5, extra = source_for(ref, t, sources)
-    blocks = [clean_block(b) for b in install_blocks(t) if not is_test_block(b)]
+    blocks = [clean_block(b) for b in install_blocks(t) if not is_test_block(b) and not is_doc_block(b)]
     slug = ref.replace(":", "-").replace("/", "-").replace(".html", "")
     lines = ["#!/usr/bin/env bash", 'set -eo pipefail', '. "${LIGHTY_ENV:-/lighty/env.sh}"']
     lines.append('lighty_begin "%s" "%s"' % (name, version))
@@ -381,7 +393,7 @@ def cmd_check(a):
             print("MISSING %s" % ref)
             bad = 1
             continue
-        n = len([b for b in install_blocks(t) if not is_test_block(b)])
+        n = len([b for b in install_blocks(t) if not is_test_block(b) and not is_doc_block(b)])
         print("%-40s %3d blocks  %s" % (ref, n, title_of(t)))
     sys.exit(bad)
 

@@ -13,6 +13,8 @@ glfs:steam/xdg-user-dirs.html
 glfs:steam/libgpg-error.html
 glfs:steam/steam.html
 blfs:multimedia/sdl2.html
+glfs:core/xkeyboard-config.html
+blfs:general/luajit.html
 blfs:general/seatd.html
 blfs:general/libliftoff.html
 blfs:multimedia/pipewire.html

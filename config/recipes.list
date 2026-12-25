@@ -6,4 +6,6 @@ os-prober
 terminus-font
 grub-efi
 iwd
+xcb-util-wm
+libdecor
 gamescope

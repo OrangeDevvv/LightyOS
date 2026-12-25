@@ -20,6 +20,8 @@ fetch https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-l
 fetch https://github.com/mesonbuild/meson/releases/download/1.12.0/meson-1.12.0.tar.gz meson-1.12.0.tar.gz
 fetch https://invisible-island.net/archives/dialog/dialog-1.3-20260721.tgz dialog-1.3-20260721.tgz
 fetch https://xorg.freedesktop.org/archive/individual/app/xkbcomp-1.5.0.tar.xz xkbcomp-1.5.0.tar.xz
+fetch https://xcb.freedesktop.org/dist/xcb-util-wm-0.4.2.tar.xz xcb-util-wm-0.4.2.tar.xz
+fetch https://gitlab.freedesktop.org/libdecor/libdecor/-/releases/0.2.5/downloads/libdecor-0.2.5.tar.xz libdecor-0.2.5.tar.xz
 fetch https://github.com/plougher/squashfs-tools/archive/refs/tags/4.7.5.tar.gz squashfs-tools-4.7.5.tar.gz
 fetch https://busybox.net/downloads/busybox-1.38.0.tar.bz2 busybox-1.38.0.tar.bz2
 fetch https://ftp.debian.org/debian/pool/main/o/os-prober/os-prober_1.85.tar.xz os-prober_1.85.tar.xz
@@ -27,13 +29,22 @@ fetch https://mirrors.edge.kernel.org/pub/linux/libs/ell/ell-0.83.tar.xz ell-0.8
 fetch https://mirrors.edge.kernel.org/pub/linux/network/wireless/iwd-3.12.tar.xz iwd-3.12.tar.xz
 fetch https://sourceforge.net/projects/terminus-font/files/terminus-font-4.49/terminus-font-4.49.1.tar.gz/download terminus-font-4.49.1.tar.gz
 
-if [ ! -s "$SRC_CACHE/gamescope.tar.zst" ]; then
+if [ ! -s "$SRC_CACHE/gamescope.tar.zst" ] || [ ! -f "$SRC_CACHE/gamescope.wraps" ]; then
     tag=$(git ls-remote --tags --refs https://github.com/ValveSoftware/gamescope.git | sed 's#.*refs/tags/##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
     gd=$BUILD/gamescope-src
     rm -rf "$gd"
     git clone --depth 1 --branch "$tag" --recurse-submodules --shallow-submodules https://github.com/ValveSoftware/gamescope.git "$gd"
+    for w in glm stb; do
+        url=$(sed -n 's/^url *= *//p' "$gd/subprojects/$w.wrap")
+        rev=$(sed -n 's/^revision *= *//p' "$gd/subprojects/$w.wrap")
+        git init -q "$gd/subprojects/$w"
+        git -C "$gd/subprojects/$w" fetch -q --depth 1 "$url" "$rev"
+        git -C "$gd/subprojects/$w" checkout -q FETCH_HEAD
+        cp -r "$gd/subprojects/packagefiles/$w/." "$gd/subprojects/$w/"
+    done
     tar -C "$gd" --exclude=.git -I 'zstd -19' -cf "$SRC_CACHE/gamescope.tar.zst" .
     printf '%s\n' "$tag" >"$SRC_CACHE/gamescope.version"
+    : >"$SRC_CACHE/gamescope.wraps"
 fi
 cp "$SRC_CACHE/gamescope.tar.zst" "$SRC_CACHE/gamescope.version" "$LFS/sources/"
 

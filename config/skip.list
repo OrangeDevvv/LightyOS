@@ -33,3 +33,6 @@ cuda
 cuda-r580
 opencl-sdk
 whatnow
+glfs:core/nvidia
+glfs:core/x7driver
+glfs:core/xorg-server
