@@ -45,6 +45,8 @@ DOC_PATTERNS = [
     r"\bdoxygen\b",
     r"^\s*make\s+docs?\s*$",
     r"\bdoc/api-1\.0\b",
+    r"\bDocumentation/\*",
+    r"\bdoc/\*\.txt\b",
     r"^\s*mv\s+-v\s+/usr/share/doc/",
 ]
 
