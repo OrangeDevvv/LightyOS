@@ -6,7 +6,7 @@ mkdirs
 iso=$(ls -1 "$OUT"/lightyos-*-x86_64.iso | tail -n1)
 rep=$OUT/size-report.txt
 rootmb=$(cat "$BUILD/rootfs.mb")
-kern=$(du -m "$LFS/boot"/vmlinuz-* | cut -f1 | head -n1)
+kern=$(du -m "$LFS/boot"/vmlinuz-* | cut -f1 | sed -n 1p)
 fw=$(du -sm "$LFS/lib/firmware" | cut -f1)
 mods=$(du -sm "$LFS"/lib/modules | cut -f1)
 
@@ -23,5 +23,5 @@ mods=$(du -sm "$LFS"/lib/modules | cut -f1)
     printf '  Run tools/measure.sh inside a booted LightyOS to fill these in.\n'
     printf '\nTop 25 packages by size are listed in out/top-files.txt\n'
 } >"$rep"
-du -a "$BUILD/rootfs" 2>/dev/null | sort -rn | head -n 25 >"$OUT/top-files.txt" || true
+du -a "$BUILD/rootfs" 2>/dev/null | sort -rn | sed -n "1,25p" >"$OUT/top-files.txt" || true
 cat "$rep"

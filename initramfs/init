@@ -55,6 +55,8 @@ if has lighty.live; then
     mount -t tmpfs -o size=50% tmpfs /mnt/rw
     mkdir -p /mnt/rw/upper /mnt/rw/work
     mount -t overlay overlay -o lowerdir=/mnt/ro,upperdir=/mnt/rw/upper,workdir=/mnt/rw/work /newroot || panic_shell "overlay mount failed"
+    mkdir -p /newroot/run
+    mount -t tmpfs -o mode=755,nosuid,nodev tmpfs /newroot/run
     mkdir -p /newroot/run/lighty/medium
     mount --move /mnt/medium /newroot/run/lighty/medium
 else
