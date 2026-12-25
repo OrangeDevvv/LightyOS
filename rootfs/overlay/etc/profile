@@ -1,0 +1,8 @@
+export PATH=/usr/bin:/usr/sbin
+[ -r /etc/locale.conf ] && . /etc/locale.conf
+export LANG=${LANG:-en_US.UTF-8}
+umask 022
+for f in /etc/profile.d/*.sh; do
+    [ -r "$f" ] && . "$f"
+done
+unset f

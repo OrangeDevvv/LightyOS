@@ -155,7 +155,7 @@ ask_system() {
         TZ_NEW=UTC
     fi
     MITIGATIONS_OFF=0
-    if yesno "Enable 'Max performance' (mitigations=off)?\n\nThis disables CPU security mitigations (Spectre/Meltdown family). It can raise game performance slightly but makes the system less secure.\n\nRecommended: No."; then
+    if dialog --backtitle "$BT" --defaultno --yesno "Enable 'Max performance' (mitigations=off)?\n\nThis disables CPU security mitigations (Spectre/Meltdown family). It can raise game performance slightly but makes the system less secure.\n\nRecommended: No." 14 70; then
         MITIGATIONS_OFF=1
     fi
     LOCAL_RTC=$HAS_WINDOWS
