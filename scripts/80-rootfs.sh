@@ -11,7 +11,13 @@ rsync -aHAX --exclude='/dev/*' --exclude='/proc/*' --exclude='/sys/*' --exclude=
 mkdir -p "$R"/{dev,proc,sys,run,tmp,efi}
 chmod 1777 "$R/tmp"
 
-rsync -a "$LIGHTY_ROOT/rootfs/overlay/" "$R/"
+rsync -a --chown=root:root "$LIGHTY_ROOT/rootfs/overlay/" "$R/"
+mapfile -t uids < <(awk -F: '{ print $3 }' "$R/etc/passwd")
+mapfile -t gids < <(awk -F: '{ print $3 }' "$R/etc/group")
+mapfile -t uid_filter < <(printf '!\n-uid\n%s\n' "${uids[@]}")
+mapfile -t gid_filter < <(printf '!\n-gid\n%s\n' "${gids[@]}")
+find "$R" -xdev "${uid_filter[@]}" -exec chown -h root {} +
+find "$R" -xdev "${gid_filter[@]}" -exec chgrp -h root {} +
 for f in usr/bin/lighty usr/bin/lighty-play usr/bin/lighty-steam-run usr/bin/lighty-steam-login usr/lib/lighty/installer usr/lib/lighty/lighty-sys usr/lib/lighty/lighty-dl usr/lib/lighty/live-session; do
     [ -f "$R/$f" ] && chmod 755 "$R/$f"
 done
@@ -27,7 +33,9 @@ ln -sf /usr/share/zoneinfo/UTC "$R/etc/localtime"
 mkdir -p "$R/var/lib"
 : >"$R/var/lib/lighty-firstboot"
 
-sed -i 's#^root:[^:]*:#root:*:#' "$R/etc/shadow" 2>/dev/null || true
+chroot "$R" /usr/sbin/pwconv
+chroot "$R" /usr/sbin/grpconv
+sed -i 's#^root:[^:]*:#root:*:#' "$R/etc/shadow"
 
 for u in systemd-networkd.service systemd-resolved.service iwd.service bluetooth.service fstrim.timer lighty-perf.service lighty-live.service; do
     systemctl --root="$R" enable "$u" 2>/dev/null || warn "cannot enable $u"

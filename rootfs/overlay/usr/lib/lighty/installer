@@ -298,8 +298,8 @@ configure_system() {
     for g in video render input audio lp netdev wheel; do
         if chroot "$TARGET" getent group "$g" >/dev/null; then groups="${groups:+$groups,}$g"; fi
     done
-    target_run useradd -m -s /bin/bash -G "$groups" "$USERNAME"
-    printf '%s:%s\n' "$USERNAME" "$PASS1" | chroot "$TARGET" chpasswd
+    target_run useradd -m -s /bin/bash -G "$groups" "$USERNAME" || die "Could not create the user."
+    printf '%s:%s\n' "$USERNAME" "$PASS1" | chroot "$TARGET" chpasswd || die "Could not set the password."
     printf 'root:*\n' | chroot "$TARGET" chpasswd -e
     printf '%s\n' "$USERNAME" >"$TARGET/etc/lighty/user"
     mkdir -p "$TARGET/etc/systemd/system/getty@tty1.service.d"
@@ -307,11 +307,12 @@ configure_system() {
     printf '%s\n' "$USERNAME" >"$TARGET/var/lib/lighty-firstboot"
     cmdline="quiet loglevel=3 nowatchdog split_lock_detect=off zswap.enabled=0"
     [ "$MITIGATIONS_OFF" = 1 ] && cmdline="$cmdline mitigations=off"
+    mkdir -p "$TARGET/etc/default"
     {
         printf 'GRUB_DEFAULT=saved\nGRUB_SAVEDEFAULT=false\nGRUB_TIMEOUT=3\nGRUB_DISTRIBUTOR=LightyOS\n'
         printf 'GRUB_CMDLINE_LINUX_DEFAULT="%s"\nGRUB_CMDLINE_LINUX=""\n' "$cmdline"
         printf 'GRUB_DISABLE_OS_PROBER=false\nGRUB_DISABLE_SUBMENU=y\nGRUB_DISABLE_RECOVERY=true\nGRUB_TERMINAL_OUTPUT=console\n'
-    } >"$TARGET/etc/default/grub"
+    } >"$TARGET/etc/default/grub" || die "Could not write the boot loader settings."
     setup_nvidia
     mkdir -p "$TARGET/etc/lighty"
     [ "$HAS_WINDOWS" = 1 ] && : >"$TARGET/etc/lighty/has-other-os"

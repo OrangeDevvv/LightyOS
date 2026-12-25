@@ -185,9 +185,13 @@ menu_settings() {
         mit)
             ms=$($SYS mitigations-state 2>/dev/null || echo unknown)
             if [ "$ms" = off ]; then
-                ask "Mitigations are OFF (max performance). Turn them back ON?" && $SYS mitigations on && info "Applied. Reboot to take effect."
+                if ask "Mitigations are OFF (max performance). Turn them back ON?"; then
+                    if $SYS mitigations on; then info "Applied. Reboot to take effect."; else info "Could not change mitigations."; fi
+                fi
             else
-                ask "Mitigations are ON. Turn them OFF for max performance?\n\nThis weakens CPU security protections." && $SYS mitigations off && info "Applied. Reboot to take effect."
+                if ask "Mitigations are ON. Turn them OFF for max performance?\n\nThis weakens CPU security protections."; then
+                    if $SYS mitigations off; then info "Applied. Reboot to take effect."; else info "Could not change mitigations."; fi
+                fi
             fi
             ;;
     esac
