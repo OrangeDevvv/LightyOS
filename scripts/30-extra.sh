@@ -58,6 +58,9 @@ export CCACHE_MAXSIZE=3G
 EOF
 fi
 
+install -d "$LFS/etc/pam.d"
+cp "$LIGHTY_ROOT"/rootfs/overlay/etc/pam.d/* "$LFS/etc/pam.d/"
+
 run_recipe meson
 
 mapfile -t pages <"$CACHE/extra.pages"

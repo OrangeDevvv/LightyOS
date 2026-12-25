@@ -18,6 +18,7 @@ blfs:general/libliftoff.html
 blfs:multimedia/pipewire.html
 blfs:multimedia/wireplumber.html
 blfs:general/bluez.html
+glfs:core/shadow.html
 blfs:postlfs/sudo.html
 blfs:postlfs/ntfs-3g.html
 blfs:postlfs/gptfdisk.html

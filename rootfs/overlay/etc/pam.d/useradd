@@ -1,0 +1,3 @@
+auth      sufficient  pam_rootok.so
+auth      include     system-auth
+account   include     system-account

@@ -12,7 +12,6 @@ cbindgen
 nss
 nspr
 polkit
-linux-pam
 duktape
 gstreamer
 gst10
