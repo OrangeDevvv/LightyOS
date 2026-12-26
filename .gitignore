@@ -3,3 +3,5 @@ out/
 .claude/
 *.iso
 __pycache__/
+bin/
+obj/

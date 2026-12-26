@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>LightyOS.Setup</RootNamespace>
+    <AssemblyName>LightyOS-Setup</AssemblyName>
+    <AssemblyTitle>LightyOS Setup</AssemblyTitle>
+    <Product>LightyOS</Product>
+    <Company>LightyOS</Company>
+    <Version>1.0.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>lightyos.ico</ApplicationIcon>
+    <Prefer32Bit>false</Prefer32Bit>
+    <DebugType>none</DebugType>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <ReleaseTag></ReleaseTag>
+    <IsoName></IsoName>
+    <IsoSha256></IsoSha256>
+    <IsoSize>0</IsoSize>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Management" />
+    <EmbeddedResource Include="lightyos.ico" LogicalName="lightyos.ico" />
+    <AssemblyMetadata Include="ReleaseTag" Value="$(ReleaseTag)" />
+    <AssemblyMetadata Include="IsoName" Value="$(IsoName)" />
+    <AssemblyMetadata Include="IsoSha256" Value="$(IsoSha256)" />
+    <AssemblyMetadata Include="IsoSize" Value="$(IsoSize)" />
+  </ItemGroup>
+</Project>
