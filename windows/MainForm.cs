@@ -286,7 +286,7 @@ namespace LightyOS.Setup
             }
             int maximum = SetupJob.MaximumGb(systemDrive);
             if (!systemDrive.IsGpt) Block("The Windows disk does not use GPT. Use the USB drive option instead.");
-            else if (maximum < SetupJob.MinimumGb) Block("Windows can only free " + Math.Max(0, maximum) + " GB on drive " + systemDrive.Letter + ":. LightyOS needs at least " + SetupJob.MinimumGb + " GB. Delete some files and try again.");
+            else if (maximum < SetupJob.MinimumGb) Block("Windows can only free " + Math.Max(0, maximum) + " GB on drive " + systemDrive.Letter + ":. LightyOS needs at least " + SetupJob.MinimumGb + " GB.\n\nFree up space on the drive, or use the USB drive option instead: it can usually make more room.");
             else
             {
                 pcSize.Minimum = SetupJob.MinimumGb;

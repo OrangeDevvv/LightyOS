@@ -194,8 +194,8 @@ copy_wifi() {
 }
 
 summary() {
-    local text="Disk: $DISK\nMode: $MODE\n"
-    [ "$MODE" = alongside ] && text="${text}LightyOS size: ${WANT_GB} GB\n"
+    local text="Disk: $DISK\nMode: ${MODE/prepared/alongside}\n"
+    [ "$MODE" = erase ] || text="${text}LightyOS size: ${WANT_GB} GB\n"
     [ -n "${SHRINK_PART:-}" ] && text="${text}Shrink: $SHRINK_PART by $(dl_human "$SHRINK_TAKE")\n"
     text="${text}Boot mode: $([ "$UEFI" = 1 ] && echo UEFI || echo BIOS)\nHostname: $HOSTNAME_NEW\nUser: $USERNAME\nTime zone: $TZ_NEW\nKeymap: $KEYMAP\nmitigations=off: $([ "$MITIGATIONS_OFF" = 1 ] && echo yes || echo no)\n\nThe partition table will be backed up first.\nProceed?"
     dialog --backtitle "$BT" --title "Summary" --yesno "$text" 20 70

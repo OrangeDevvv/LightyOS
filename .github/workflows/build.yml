@@ -103,6 +103,7 @@ jobs:
         with:
           name: build-logs
           path: logs
+          retention-days: 7
           if-no-files-found: ignore
       - name: Upload ISO
         uses: actions/upload-artifact@v4
@@ -110,3 +111,5 @@ jobs:
           name: lightyos-iso
           path: out/
           if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
