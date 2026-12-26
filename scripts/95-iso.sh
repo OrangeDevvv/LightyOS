@@ -18,6 +18,19 @@ cp "$LFS/boot/vmlinuz-$kv" "$I/boot/vmlinuz"
 cp "$LFS/boot/initramfs-$kv.img" "$I/boot/initramfs.img"
 [ -f "$BUILD/nvidia/nvidia.tar.zst" ] && cp "$BUILD/nvidia/nvidia.tar.zst" "$I/nvidia.tar.zst"
 
+printf '%-4095s\n' "$(printf 'LIGHTYOS-ANSWERS-V1\nstate=empty\n')" >"$I/lighty/answers.cfg"
+cat >"$I/lighty/setup.cfg" <<EOF
+linux /boot/vmlinuz lighty.live lighty.toram lighty.label=LIGHTYSETUP quiet loglevel=3 nowatchdog
+initrd /boot/initramfs.img
+boot
+EOF
+cat >"$BUILD/setup-early.cfg" <<EOF
+search --no-floppy --label --set=root LIGHTYSETUP
+configfile /lighty/setup.cfg
+EOF
+grub-mkimage -O x86_64-efi -p /boot/grub -c "$BUILD/setup-early.cfg" -o "$I/lighty/setup.efi" \
+    part_gpt fat normal configfile linux search search_label all_video efi_gop boot echo test
+
 cat >"$I/boot/grub/grub.cfg" <<EOF
 set timeout=3
 set default=0

@@ -1,0 +1,3 @@
+#!/bin/sh
+set -e
+sh /etc/grub.d/30_os-prober | sed -E "/^[[:space:]]*(menuentry|submenu) /{ s/ \(on [^)']*\)//; s/'Windows Boot Manager'/'Windows'/; }"

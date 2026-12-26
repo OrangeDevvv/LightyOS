@@ -40,6 +40,24 @@ wait_dev() {
     return 1
 }
 
+mount_medium() {
+    n=0
+    while [ "$n" -lt 100 ]; do
+        mdev -s 2>/dev/null
+        for d in $(blkid 2>/dev/null | grep "LABEL=\"$1\"" | cut -d: -f1); do
+            mount -o ro "$d" /mnt/medium 2>/dev/null || continue
+            if [ -f /mnt/medium/lighty/rootfs.squashfs ]; then
+                dev=$d
+                return 0
+            fi
+            umount /mnt/medium
+        done
+        sleep 0.2
+        n=$((n + 1))
+    done
+    return 1
+}
+
 panic_shell() {
     echo "lighty initramfs: $1"
     echo "dropping to a shell"
@@ -49,8 +67,20 @@ panic_shell() {
 if has lighty.live; then
     label=$(param lighty.label)
     [ -n "$label" ] || label=LIGHTYOS
-    dev=$(wait_dev "LABEL=$label") || panic_shell "boot medium with label $label not found"
-    mount -o ro "$dev" /mnt/medium || panic_shell "cannot mount $dev"
+    mount_medium "$label" || panic_shell "boot medium with label $label not found"
+    setup_dev=""
+    if has lighty.toram; then
+        setup_dev=$dev
+        echo "Loading the LightyOS installer into memory..."
+        mkdir -p /mnt/ram
+        mount -t tmpfs -o size=75% tmpfs /mnt/ram
+        if cp -a /mnt/medium/. /mnt/ram/; then
+            umount /mnt/medium
+            mount --move /mnt/ram /mnt/medium
+        else
+            umount /mnt/ram
+        fi
+    fi
     mount -t squashfs -o ro,loop /mnt/medium/lighty/rootfs.squashfs /mnt/ro || panic_shell "cannot mount squashfs"
     mount -t tmpfs -o size=50% tmpfs /mnt/rw
     mkdir -p /mnt/rw/upper /mnt/rw/work
@@ -59,6 +89,7 @@ if has lighty.live; then
     mount -t tmpfs -o mode=755,nosuid,nodev tmpfs /newroot/run
     mkdir -p /newroot/run/lighty/medium
     mount --move /mnt/medium /newroot/run/lighty/medium
+    [ -n "$setup_dev" ] && echo "$setup_dev" >/newroot/run/lighty/setup-dev
 else
     root=$(param root)
     [ -n "$root" ] || panic_shell "no root= given"

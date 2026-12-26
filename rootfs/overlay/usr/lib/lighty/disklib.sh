@@ -239,6 +239,43 @@ dl_add_part() {
     comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | head -n1
 }
 
+dl_region_is_free() {
+    local start=$1 sectors=$2
+    awk -v s="$start" -v n="$sectors" '$1 <= s && $1 + $2 >= s + n { found = 1 } END { exit !found }'
+}
+
+dl_has_partitions() {
+    [ -n "$(lsblk -lnpo TYPE "$1" | awk '$1 == "part"')" ]
+}
+
+dl_list_internal_disks() {
+    dl_list_disks | while IFS=$'\t' read -r name size model; do
+        [ "$(lsblk -dno TRAN "$name")" != usb ] || continue
+        printf '%s\t%s\t%s\n' "$name" "$size" "$model"
+    done
+}
+
+dl_delete_part() {
+    local part=$1 disk n
+    disk=$(dl_disk_of "$part")
+    n=$(dl_part_number "$part")
+    wipefs -a "$part" >/dev/null || return 1
+    sfdisk --no-reread --delete "$disk" "$n" >/dev/null || return 1
+    partprobe "$disk" 2>/dev/null || true
+    udevadm settle 2>/dev/null || true
+}
+
+dl_grow_root() {
+    local part=$1 disk n
+    disk=$(dl_disk_of "$part")
+    n=$(dl_part_number "$part")
+    printf ', +\n' | sfdisk --no-reread -N "$n" "$disk" >/dev/null || return 1
+    partprobe "$disk" 2>/dev/null || true
+    udevadm settle 2>/dev/null || true
+    e2fsck -fy "$part" || [ $? -le 1 ] || return 1
+    resize2fs "$part"
+}
+
 dl_layout_erase() {
     local disk=$1 uefi=$2
     if [ "$uefi" = 1 ]; then

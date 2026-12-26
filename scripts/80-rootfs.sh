@@ -28,6 +28,14 @@ read -ra cflags <<<"$LIGHTY_CFLAGS"
 chroot "$R" /usr/bin/gcc "${cflags[@]}" -o /usr/lib/lighty/padkeys /tmp/padkeys.c
 rm -f "$R/tmp/padkeys.c"
 
+theme=$R/usr/share/grub/themes/lightyos
+fonts=$(dirname "$(find "$R/usr/share/fonts" -name LiberationSans-Regular.ttf -print -quit)")
+grub-mkfont -n "Lighty Body" -s 18 -o "$theme/body.pf2" "$fonts/LiberationSans-Regular.ttf"
+grub-mkfont -n "Lighty Menu" -s 28 -o "$theme/menu.pf2" "$fonts/LiberationSans-Regular.ttf"
+grub-mkfont -n "Lighty Title" -s 44 -o "$theme/title.pf2" "$fonts/LiberationSans-Bold.ttf"
+find "$R/etc/grub.d" -type f ! -name '00_header' -exec chmod 644 {} +
+chmod 755 "$R/etc/grub.d/10_lightyos" "$R/etc/grub.d/30_systems"
+
 ver=$(cat "$LFS/lighty/kernel-version")
 printf '%s\n' "$BUILD_DATE" >"$R/usr/share/lighty/version"
 sed -i "s/^VERSION_ID=.*/VERSION_ID=$BUILD_DATE/" "$R/etc/os-release" 2>/dev/null || true

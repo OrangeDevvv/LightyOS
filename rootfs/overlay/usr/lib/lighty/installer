@@ -3,12 +3,14 @@ set -uo pipefail
 
 . /usr/lib/lighty/disklib.sh
 . /usr/lib/lighty/netlib.sh
+. /usr/lib/lighty/answers.sh
 
 MEDIUM=${LIGHTY_MEDIUM:-/run/lighty/medium}
 SQUASH=$MEDIUM/lighty/rootfs.squashfs
 TARGET=/mnt/target
 LOG=/tmp/lighty-install.log
 BACKUP_DIR=/tmp/lighty-ptbackup
+SETUP_DEV=$(cat /run/lighty/setup-dev 2>/dev/null || true)
 export DIALOGRC=/usr/lib/lighty/dialogrc
 BT="LightyOS installer"
 
@@ -29,7 +31,7 @@ ask_keymap() {
     maps=$(find /usr/share/keymaps -name '*.map*' 2>/dev/null | sed -E 's#.*/##; s#\.map.*##' | sort -u)
     [ -n "$maps" ] || { KEYMAP=us; return; }
     for m in $maps; do items+=("$m" ""); done
-    KEYMAP=$(dialog --backtitle "$BT" --default-item us --menu "Keyboard layout" 22 50 14 "${items[@]}" 3>&1 1>&2 2>&3) || exit 0
+    KEYMAP=$(dialog --backtitle "$BT" --default-item us --menu "Keyboard layout" 22 50 14 "${items[@]}" 3>&1 1>&2 2>&3) || exit 1
     loadkeys "$KEYMAP" >/dev/null 2>&1 || true
 }
 
@@ -39,23 +41,30 @@ ask_disk() {
         items+=("$name" "$(dl_human "$size") $model")
     done < <(dl_list_disks)
     [ "${#items[@]}" -gt 0 ] || { msg "No installable disk was found."; exit 1; }
-    DISK=$(dialog --backtitle "$BT" --menu "Select the target disk (the boot USB is hidden)" 18 70 8 "${items[@]}" 3>&1 1>&2 2>&3) || exit 0
+    DISK=$(dialog --backtitle "$BT" --menu "Select the target disk (the boot USB is hidden)" 18 70 8 "${items[@]}" 3>&1 1>&2 2>&3) || exit 1
 }
 
-show_detected() {
-    local text="" kind part
+detect_systems() {
+    local kind part
+    DETECTED_TEXT=""
     DETECTED=$(dl_detect_systems "$DISK")
     HAS_WINDOWS=0
     HAS_BITLOCKER=0
     while IFS=$'\t' read -r kind part; do
         [ -n "$kind" ] || continue
         case $kind in
-            windows | windows-esp) HAS_WINDOWS=1; text="${text}Windows detected on $part\n" ;;
-            bitlocker) HAS_BITLOCKER=1; BITLOCKER_PART=$part; text="${text}BitLocker volume on $part (cannot be resized)\n" ;;
-            linux) text="${text}Linux filesystem on $part\n" ;;
-            ntfs-data) text="${text}NTFS data partition on $part\n" ;;
+            windows | windows-esp) HAS_WINDOWS=1; DETECTED_TEXT="${DETECTED_TEXT}Windows detected on $part\n" ;;
+            bitlocker) HAS_BITLOCKER=1; BITLOCKER_PART=$part; DETECTED_TEXT="${DETECTED_TEXT}BitLocker volume on $part (cannot be resized)\n" ;;
+            linux) DETECTED_TEXT="${DETECTED_TEXT}Linux filesystem on $part\n" ;;
+            ntfs-data) DETECTED_TEXT="${DETECTED_TEXT}NTFS data partition on $part\n" ;;
         esac
     done <<<"$DETECTED"
+}
+
+show_detected() {
+    local text
+    detect_systems
+    text=$DETECTED_TEXT
     if command -v os-prober >/dev/null 2>&1; then
         local osp
         osp=$(os-prober 2>/dev/null | awk -F: '{ print $2 " on " $1 }')
@@ -67,19 +76,19 @@ show_detected() {
 
 ask_mode() {
     local items=("alongside" "Install alongside existing systems (RECOMMENDED)" "erase" "Erase entire disk (NOT recommended)")
-    MODE=$(dialog --backtitle "$BT" --menu "Installation type" 12 70 2 "${items[@]}" 3>&1 1>&2 2>&3) || exit 0
+    MODE=$(dialog --backtitle "$BT" --menu "Installation type" 12 70 2 "${items[@]}" 3>&1 1>&2 2>&3) || exit 1
 }
 
 confirm_erase() {
     local typed
-    typed=$(osk "ALL DATA on $DISK will be destroyed.\n  Type the disk name (${DISK#/dev/}) to confirm:") || exit 0
-    [ "$typed" = "${DISK#/dev/}" ] || [ "$typed" = "$DISK" ] || { msg "Name did not match. Nothing was changed."; exit 0; }
+    typed=$(osk "ALL DATA on $DISK will be destroyed.\n  Type the disk name (${DISK#/dev/}) to confirm:") || exit 1
+    [ "$typed" = "${DISK#/dev/}" ] || [ "$typed" = "$DISK" ] || { msg "Name did not match. Nothing was changed."; exit 1; }
 }
 
 pick_size_gb() {
     local max_gb=$1 free_gb=$2 shr_gb=$3 gb
     while :; do
-        gb=$(osk "Free unallocated space: ${free_gb} GB\n  Space that can be reclaimed by shrinking: ${shr_gb} GB\n\n  How many GB for LightyOS (system + games)? Minimum 8, maximum ${max_gb}." "$((max_gb < 100 ? max_gb : 100))") || exit 0
+        gb=$(osk "Free unallocated space: ${free_gb} GB\n  Space that can be reclaimed by shrinking: ${shr_gb} GB\n\n  How many GB for LightyOS (system + games)? Minimum 8, maximum ${max_gb}." "$((max_gb < 100 ? max_gb : 100))") || exit 1
         case $gb in '' | *[!0-9]*) continue ;; esac
         [ "$gb" -ge 8 ] && [ "$gb" -le "$max_gb" ] && { WANT_GB=$gb; return; }
     done
@@ -123,7 +132,12 @@ plan_alongside() {
     local reserve=$((UEFI == 1 ? 600 * 1048576 : 4 * 1048576))
     local max_b=$((free_b + best_shr - reserve - 512 * 1048576))
     [ "$max_b" -ge $((8 * 1073741824)) ] || { msg "Not enough usable space (need at least 8 GB)."; exit 1; }
-    pick_size_gb $((max_b / 1073741824)) $((free_b / 1073741824)) $((best_shr / 1073741824))
+    if [ "$AUTO" = 1 ]; then
+        WANT_GB=$ANS_SIZE_GB
+        [ "$WANT_GB" -le $((max_b / 1073741824)) ] || WANT_GB=$((max_b / 1073741824))
+    else
+        pick_size_gb $((max_b / 1073741824)) $((free_b / 1073741824)) $((best_shr / 1073741824))
+    fi
     WANT_B=$((WANT_GB * 1073741824))
     SHRINK_PART=""
     if [ "$free_b" -lt $((WANT_B + reserve)) ]; then
@@ -133,17 +147,18 @@ plan_alongside() {
 }
 
 ask_system() {
-    HOSTNAME_NEW=$(osk "Hostname" lighty) || exit 0
+    HOSTNAME_NEW=$(osk "Hostname" lighty) || exit 1
     case $HOSTNAME_NEW in '' | *[!a-zA-Z0-9-]*) HOSTNAME_NEW=lighty ;; esac
     while :; do
-        USERNAME=$(osk "Username (lowercase letters and digits)") || exit 0
+        USERNAME=$(osk "Username (lowercase letters and digits)") || exit 1
         case $USERNAME in '' | [!a-z]* | *[!a-z0-9_]*) msg "Invalid username."; continue ;; esac
         [ "${#USERNAME}" -le 32 ] || continue
+        if getent passwd "$USERNAME" >/dev/null || getent group "$USERNAME" >/dev/null; then msg "The name $USERNAME is reserved."; continue; fi
         break
     done
     while :; do
-        PASS1=$(osk "Password for $USERNAME" "" 1) || exit 0
-        PASS2=$(osk "Repeat password" "" 1) || exit 0
+        PASS1=$(osk "Password for $USERNAME" "" 1) || exit 1
+        PASS2=$(osk "Repeat password" "" 1) || exit 1
         [ -n "$PASS1" ] && [ "$PASS1" = "$PASS2" ] && break
         msg "Passwords are empty or do not match."
     done
@@ -152,7 +167,7 @@ ask_system() {
     if [ -n "$zones" ]; then
         items=(UTC "")
         for z in $zones; do items+=("$z" ""); done
-        TZ_NEW=$(dialog --backtitle "$BT" --default-item UTC --menu "Time zone" 22 60 14 "${items[@]}" 3>&1 1>&2 2>&3) || exit 0
+        TZ_NEW=$(dialog --backtitle "$BT" --default-item UTC --menu "Time zone" 22 60 14 "${items[@]}" 3>&1 1>&2 2>&3) || exit 1
     else
         TZ_NEW=UTC
     fi
@@ -184,6 +199,48 @@ summary() {
     [ -n "${SHRINK_PART:-}" ] && text="${text}Shrink: $SHRINK_PART by $(dl_human "$SHRINK_TAKE")\n"
     text="${text}Boot mode: $([ "$UEFI" = 1 ] && echo UEFI || echo BIOS)\nHostname: $HOSTNAME_NEW\nUser: $USERNAME\nTime zone: $TZ_NEW\nKeymap: $KEYMAP\nmitigations=off: $([ "$MITIGATIONS_OFF" = 1 ] && echo yes || echo no)\n\nThe partition table will be backed up first.\nProceed?"
     dialog --backtitle "$BT" --title "Summary" --yesno "$text" 20 70
+}
+
+plan_prepared() {
+    local ss reason part
+    [ "$UEFI" = 1 ] || die "The prepared installation needs UEFI."
+    for part in $(printf '%s\n' "$DETECTED" | awk -F'\t' '$1 == "windows" { print $2 }'); do
+        reason=$(dl_ntfs_info "$part" 2>&1 || true)
+        case $reason in *hibernat*) die "Windows is hibernated. Start Windows, restart it from the Start menu and run LightyOS Setup again." ;; esac
+    done
+    ss=$(blockdev --getss "$DISK")
+    dl_free_regions "$DISK" | dl_region_is_free $((ANS_START / ss)) $((ANS_SIZE / ss)) || die "The space reserved for LightyOS is no longer free."
+    WANT_B=$ANS_SIZE
+    WANT_GB=$((ANS_SIZE / 1073741824))
+}
+
+partition_prepared() {
+    local ss
+    dl_backup_table "$DISK" "$BACKUP_DIR"
+    ss=$(blockdev --getss "$DISK")
+    ESP_NEW=0
+    ESP_PART=$(dl_esp_parts "$DISK" | head -n1)
+    [ -n "$ESP_PART" ] || die "The EFI system partition was not found."
+    ROOT_PART=$(dl_add_part "$DISK" $((ANS_START / ss)) $((ANS_SIZE / ss)) L) || die "Could not create the root partition."
+    [ -n "$ROOT_PART" ] || die "Could not create the root partition."
+}
+
+remove_setup() {
+    local id
+    if [ "$ANS_TARGET" = usb ]; then
+        ans_consume "$(dl_boot_disk)" >>"$LOG" 2>&1 || say "could not clear the saved answers"
+        return 0
+    fi
+    [ "$ANS_TARGET" = pc ] || return 0
+    for id in $(efibootmgr 2>/dev/null | sed -nE 's/^Boot([0-9A-Fa-f]{4})\*? LightyOS Setup.*/\1/p'); do
+        run efibootmgr -b "$id" -B
+    done
+    if findmnt -S "$SETUP_DEV" >/dev/null || [ "$(blkid -o value -s LABEL "$SETUP_DEV")" != LIGHTYSETUP ]; then
+        say "setup partition left in place"
+        return 0
+    fi
+    run dl_delete_part "$SETUP_DEV" || { say "could not delete the setup partition"; return 0; }
+    run dl_grow_root "$ROOT_PART" || say "could not grow the root partition"
 }
 
 partition_alongside() {
@@ -254,6 +311,8 @@ mount_chroot() {
     mount -t proc proc "$TARGET/proc"
     mount -t sysfs sys "$TARGET/sys"
     mount -t tmpfs tmpfs "$TARGET/run"
+    mkdir -p "$TARGET/run/udev"
+    mount --bind /run/udev "$TARGET/run/udev"
     if [ -d /sys/firmware/efi/efivars ]; then
         mount --bind /sys/firmware/efi/efivars "$TARGET/sys/firmware/efi/efivars" 2>/dev/null || true
     fi
@@ -316,7 +375,11 @@ configure_system() {
         if chroot "$TARGET" getent group "$g" >/dev/null; then groups="${groups:+$groups,}$g"; fi
     done
     target_run useradd -m -s /bin/bash -G "$groups" "$USERNAME" || die "Could not create the user."
-    printf '%s:%s\n' "$USERNAME" "$PASS1" | chroot "$TARGET" chpasswd || die "Could not set the password."
+    if [ -n "$PASS_HASH" ]; then
+        printf '%s:%s\n' "$USERNAME" "$PASS_HASH" | chroot "$TARGET" chpasswd -e || die "Could not set the password."
+    else
+        printf '%s:%s\n' "$USERNAME" "$PASS1" | chroot "$TARGET" chpasswd || die "Could not set the password."
+    fi
     printf 'root:*\n' | chroot "$TARGET" chpasswd -e
     printf '%s\n' "$USERNAME" >"$TARGET/etc/lighty/user"
     mkdir -p "$TARGET/etc/systemd/system/getty@tty1.service.d"
@@ -325,9 +388,9 @@ configure_system() {
     [ "$MITIGATIONS_OFF" = 1 ] && cmdline="$cmdline mitigations=off"
     mkdir -p "$TARGET/etc/default"
     {
-        printf 'GRUB_DEFAULT=saved\nGRUB_SAVEDEFAULT=false\nGRUB_TIMEOUT=3\nGRUB_DISTRIBUTOR=LightyOS\n'
+        printf 'GRUB_DEFAULT=saved\nGRUB_SAVEDEFAULT=false\nGRUB_TIMEOUT=%s\nGRUB_DISTRIBUTOR=LightyOS\n' "$([ "$MODE" = erase ] && echo 3 || echo 10)"
         printf 'GRUB_CMDLINE_LINUX_DEFAULT="%s"\nGRUB_CMDLINE_LINUX=""\n' "$cmdline"
-        printf 'GRUB_DISABLE_OS_PROBER=false\nGRUB_DISABLE_SUBMENU=y\nGRUB_DISABLE_RECOVERY=true\nGRUB_TERMINAL_OUTPUT=console\n'
+        printf 'GRUB_DISABLE_OS_PROBER=false\nGRUB_DISABLE_SUBMENU=y\nGRUB_DISABLE_RECOVERY=true\nGRUB_TERMINAL_OUTPUT=gfxterm\nGRUB_GFXMODE=1920x1080,1280x800,1280x720,auto\nGRUB_FONT=/usr/share/grub/themes/lightyos/body.pf2\nGRUB_THEME=/usr/share/grub/themes/lightyos/theme.txt\n'
     } >"$TARGET/etc/default/grub" || die "Could not write the boot loader settings."
     setup_nvidia
     copy_wifi
@@ -364,11 +427,24 @@ install_grub() {
     fi
 }
 
+check_image() {
+    local want
+    want=$(cat "$MEDIUM/lighty/rootfs.sha256" 2>/dev/null) || return 0
+    dialog --backtitle "$BT" --title "Installing" --infobox "Checking the installation files..." 5 60
+    [ "$(sha256sum "$SQUASH" | cut -d' ' -f1)" = "$want" ] || die "The installation files are damaged. Nothing was changed on the disk. Create the installation medium again."
+}
+
 do_install() {
+    check_image
     {
         say "start install: mode=$MODE disk=$DISK"
-        if [ "$MODE" = erase ]; then partition_erase; else partition_alongside; fi
+        case $MODE in
+            erase) partition_erase ;;
+            prepared) partition_prepared ;;
+            *) partition_alongside ;;
+        esac
         copy_system
+        dialog --backtitle "$BT" --title "Installing" --infobox "Configuring the system and the boot menu..." 5 60
         mount_chroot
         configure_system
         make_initramfs
@@ -376,29 +452,76 @@ do_install() {
     }
     sync
     cleanup
+    remove_setup
+    sync
+}
+
+auto_disk() {
+    local disks
+    disks=$(dl_list_internal_disks)
+    if [ "$(printf '%s' "$disks" | grep -c .)" = 1 ]; then
+        DISK=${disks%%$'\t'*}
+    else
+        ask_disk
+    fi
+}
+
+auto_confirm() {
+    local size text
+    size=$(dl_human "$(dl_part_size_bytes "$DISK")")
+    text="LightyOS will be installed on $DISK ($size)"
+    if [ "$MODE" = erase ] && dl_has_partitions "$DISK"; then
+        dialog --backtitle "$BT" --title "Erase disk" --defaultno --yesno "$text.\n\nThis disk is not empty. EVERYTHING on it will be deleted.\n\n${DETECTED_TEXT}\nErase it and install LightyOS?" 18 70
+    else
+        dialog --backtitle "$BT" --title "Automatic installation" --pause "$text for the user $USERNAME.\n\nChoose Cancel to stop." 14 70 15
+    fi
 }
 
 main() {
     [ -f "$SQUASH" ] || { msg "System image not found at $SQUASH."; exit 1; }
-    ask_keymap
-    offer_wifi
-    ask_disk
-    show_detected
-    ask_mode
     UEFI=0
     dl_is_uefi && UEFI=1
     SHRINK_PART=""
     SHRINK_TAKE=0
     WANT_GB=0
-    if [ "$MODE" = erase ]; then
-        confirm_erase
+    PASS_HASH=""
+    MODE=""
+    ans_load "$MEDIUM/lighty/answers.cfg"
+    AUTO=$ANS_AUTO
+    if [ "$AUTO" = 1 ]; then
+        : >/run/lighty/auto-tried
     else
-        plan_alongside
+        ask_keymap
+        offer_wifi
     fi
-    ask_system
-    summary || exit 0
+    if [ "$ANS_TARGET" = pc ]; then
+        DISK=$(dl_disk_of "$SETUP_DEV")
+        MODE=prepared
+        detect_systems
+    elif [ "$AUTO" = 1 ]; then
+        auto_disk
+        detect_systems
+        MODE=$ANS_MODE
+        dl_has_partitions "$DISK" || MODE=erase
+    else
+        ask_disk
+        show_detected
+        ask_mode
+        [ "$MODE" != erase ] || confirm_erase
+    fi
+    case $MODE in
+        prepared) plan_prepared ;;
+        alongside) plan_alongside ;;
+    esac
+    if [ "$AUTO" = 1 ]; then
+        ans_apply
+        auto_confirm || exit 1
+    else
+        ask_system
+        summary || exit 1
+    fi
     do_install
-    dialog --backtitle "$BT" --msgbox "LightyOS is installed. Remove the installation medium and reboot." 8 60
+    dialog --backtitle "$BT" --no-cancel --pause "LightyOS is installed.\n\n$([ "$MODE" = prepared ] || echo "Remove the installation medium. ")The computer will restart." 11 60 15
     systemctl reboot
 }
 

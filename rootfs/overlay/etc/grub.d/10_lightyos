@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+sh /etc/grub.d/10_linux | awk '
+/^[ \t]*menuentry / {
+    if (!seen++) sub(/\047LightyOS[^\047]*\047/, "\047LightyOS\047")
+    else sub(/LightyOS GNU\/Linux, with Linux/, "LightyOS")
+}
+{ print }'

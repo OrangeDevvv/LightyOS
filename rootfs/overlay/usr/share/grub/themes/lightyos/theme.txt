@@ -1,0 +1,56 @@
+title-text: ""
+desktop-color: "#101216"
+terminal-font: "Lighty Body Regular 18"
+terminal-left: "10%"
+terminal-top: "10%"
+terminal-width: "80%"
+terminal-height: "80%"
+
++ label {
+    left = 0
+    top = 18%
+    width = 100%
+    align = "center"
+    text = "Choose a system"
+    font = "Lighty Title Bold 44"
+    color = "#f2f4f8"
+}
+
++ boot_menu {
+    left = 50%-260
+    top = 36%
+    width = 520
+    height = 40%
+    item_font = "Lighty Menu Regular 28"
+    item_color = "#9aa3b2"
+    selected_item_color = "#ffffff"
+    icon_width = 64
+    icon_height = 64
+    item_icon_space = 28
+    item_height = 80
+    item_padding = 8
+    item_spacing = 20
+    selected_item_pixmap_style = "select_*.png"
+    scrollbar = false
+}
+
++ label {
+    id = "__timeout__"
+    left = 0
+    top = 84%
+    width = 100%
+    align = "center"
+    text = "Starting in %d seconds"
+    font = "Lighty Body Regular 18"
+    color = "#9aa3b2"
+}
+
++ label {
+    left = 0
+    top = 89%
+    width = 100%
+    align = "center"
+    text = "Up / Down: select    Enter: start"
+    font = "Lighty Body Regular 18"
+    color = "#667085"
+}
