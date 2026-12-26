@@ -113,7 +113,7 @@ namespace LightyOS.Setup
                 Primary("Delete LightyOS", async (s, e) => await RunUninstall()), Back((s, e) => Open(home)));
 
             blockedAction = Primary("", (s, e) => blockedClick());
-            blocked = Page("LightyOS cannot be installed yet", blockedText, blockedAction, Back((s, e) => Open(home)));
+            blocked = Page("LightyOS Setup cannot continue", blockedText, blockedAction, Back((s, e) => Open(home)));
 
             pending = Page("LightyOS is ready to install", pendingText,
                 Primary("Restart now", (s, e) => Restart("/r /t 0")),
