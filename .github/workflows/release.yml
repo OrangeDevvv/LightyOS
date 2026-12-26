@@ -24,15 +24,45 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RUN_ID: ${{ github.event.inputs.run_id || github.event.workflow_run.id }}
     steps:
+      - name: Find commit
+        id: build
+        run: echo "sha=$(gh run view "$RUN_ID" --json headSha -q .headSha)" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.build.outputs.sha }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
       - name: Download ISO
-        run: gh run download "$RUN_ID" -n lightyos-iso -D out
-      - name: Publish release
+        run: gh run download "$RUN_ID" -n lightyos-iso -D iso
+      - name: Choose version
         run: |
-          sha=$(gh run view "$RUN_ID" --json headSha -q .headSha)
-          tag="build-$RUN_ID"
-          cd out
-          [ -s SHA256SUMS ] || sha256sum ./*.iso >SHA256SUMS
-          ls -l
-          gh release create "$tag" ./*.iso SHA256SUMS --target "$sha" --prerelease \
-            --title "LightyOS $(date -u +%Y.%m.%d) (${sha:0:7})" \
-            --notes "Automated build of ${sha:0:7}. Steam sign-in, downloads and gameplay have not been verified on real hardware yet. Write the ISO to a USB drive, or boot it in a virtual machine."
+          iso=$(basename iso/*.iso)
+          base=v$(sed -E 's/^lightyos-([0-9.]+)-.*/\1/' <<<"$iso")
+          tag=$base
+          n=2
+          while gh release view "$tag" >/dev/null 2>&1; do
+            tag=$base-$n
+            n=$((n + 1))
+          done
+          printf 'ISO=%s\nTAG=%s\n' "$iso" "$tag" >>"$GITHUB_ENV"
+      - name: Build Windows installer
+        run: |
+          mkdir release
+          mv "iso/$ISO" release/
+          dotnet build windows/LightyOS-Setup.csproj -c Release -o app -p:ReleaseTag="$TAG" -p:IsoName="$ISO" \
+            -p:IsoSize="$(stat -c %s "release/$ISO")" -p:IsoSha256="$(sha256sum "release/$ISO" | cut -d' ' -f1)"
+          mv app/LightyOS-Setup.exe release/
+      - name: Publish
+        env:
+          SHA: ${{ steps.build.outputs.sha }}
+        run: |
+          cd release
+          sha256sum -- * >SHA256SUMS
+          cat >../notes.md <<'EOF'
+          - **LightyOS-Setup.exe**: installs from Windows, on this PC or to a USB drive.
+          - **ISO**: for writing a USB drive yourself or for virtual machines.
+
+          Turn Secure Boot off first. This is a test version, so back up your files before installing.
+          EOF
+          gh release create "$TAG" ./* --target "$SHA" --prerelease --title "LightyOS ${TAG#v}" --notes-file ../notes.md

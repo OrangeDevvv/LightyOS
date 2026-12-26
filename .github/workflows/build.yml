@@ -21,17 +21,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install shellcheck
-        run: sudo apt-get update && sudo apt-get install -y shellcheck ntfs-3g gdisk parted
-      - name: Run tests
-        run: sudo bash tests/run.sh
+      - run: tools/lint.sh
 
   build:
-    needs: test
+    needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:

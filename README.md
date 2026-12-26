@@ -1,15 +1,31 @@
 # LightyOS
 
-A minimal Linux From Scratch based system for running Steam games.
-It boots into a tty menu (bash + dialog) with no desktop and no session manager. Steam only runs inside gamescope while playing.
+A small Linux system that only runs Steam games. It starts in a text menu, with no desktop, and opens Steam in gamescope when you play. Built from source following Linux From Scratch.
 
-## Status
+> LightyOS is in testing. It has only been tried in virtual machines so far, so back up your files before installing it.
 
-Work in progress. GitHub Actions builds the ISO and publishes it as a pre-release; it has been installed and booted in a virtual machine, but not tested on real hardware.
+## Install
+
+You need a 64-bit PC with 4 GB of memory and Secure Boot turned off.
+
+**From Windows:** download `LightyOS-Setup.exe` from the [releases](https://github.com/OrangeDevvv/LightyOS/releases) and open it. There is nothing to install. It can:
+
+- install LightyOS on this PC next to Windows (UEFI only, without BitLocker)
+- create a USB drive that installs LightyOS on another PC
+
+You can choose the settings in Windows or when LightyOS starts. The program is not signed, so Windows may show a SmartScreen warning.
+
+**From any system:** write the ISO to a USB drive and start the PC from it.
+
+```
+sudo dd if=lightyos-DATE-x86_64.iso of=/dev/sdX bs=4M conv=fsync status=progress
+```
+
+When another system is installed, a menu lets you choose which one to start.
 
 ## Controls
 
-The menu and the installer work with a keyboard or a gamepad.
+Everything works with a keyboard or a gamepad.
 
 | Gamepad | Action |
 | --- | --- |
@@ -21,7 +37,7 @@ The menu and the installer work with a keyboard or a gamepad.
 | Select | Next field |
 | LB / RB | Page up / down |
 
-Text fields open an on-screen keyboard. Wi-Fi and Bluetooth controllers are set up from lists in the menu.
+The start menu that chooses the system needs a keyboard.
 
 ## Build
 
@@ -29,23 +45,21 @@ Text fields open an on-screen keyboard. Wi-Fi and Bluetooth controllers are set 
 ./build.sh
 ```
 
-Needs Docker with `--privileged`, or run `./build.sh --inside` as root on a Linux host (see `tools/setup-host.sh`).
-Options: `--only STAGE`, `--from STAGE`, `--force`.
+This needs Docker with `--privileged`. To build without it, run `tools/setup-host.sh` and then `./build.sh --inside` as root on Debian or Ubuntu. Use `--only STAGE`, `--from STAGE` or `--force` to repeat parts of the build. The ISO is written to `out/`.
 
-## Tests
+The Windows installer needs the .NET 8 SDK:
 
 ```
-tests/run.sh
+dotnet build windows/LightyOS-Setup.csproj -c Release
 ```
 
-Runs shellcheck, unit tests and, as root on Linux, the loop-device partitioning test.
+## Source
 
-## Layout
-
-- `scripts/` build stages
-- `config/` build configuration and package lists
-- `recipes/` packages not covered by the books
-- `rootfs/overlay/` files shipped in the image (menu, installer, helpers)
-- `kernel/`, `initramfs/` kernel config and boot image
-- `tools/` generators and helpers
-- `tests/` test suite
+| Folder | Contents |
+| --- | --- |
+| `scripts/` | Build stages |
+| `config/`, `recipes/` | Package lists and build steps |
+| `kernel/`, `initramfs/` | Kernel configuration and early boot |
+| `rootfs/overlay/` | Menu, installer and system files |
+| `windows/` | Windows installer |
+| `tools/` | Build helpers |
