@@ -108,7 +108,7 @@ namespace LightyOS.Setup
             catch (SetupException) when (IsDirty(letter))
             {
                 ScheduleCheck(letter);
-                throw new SetupException("Drive " + letter + ": has to be checked by Windows first. The check is ready: restart the PC, let it finish and open LightyOS Setup again.");
+                throw new SetupException("Drive " + letter + ": has to be checked by Windows first. The check is ready: restart the PC and choose Windows. When the check ends, start Windows again and open LightyOS Setup.");
             }
             return new SystemDrive
             {
