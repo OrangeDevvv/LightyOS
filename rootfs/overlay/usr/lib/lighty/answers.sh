@@ -42,7 +42,12 @@ ans_load() {
         pc)
             ANS_START=$(ans_number start)
             ANS_SIZE=$(ans_number size)
-            [ -n "$SETUP_DEV" ] && [ "$ANS_START" -gt 0 ] && [ "$ANS_SIZE" -ge 8589934592 ] || return 0
+            [ -n "$SETUP_DEV" ] || return 0
+            if [ "$ANS_START" -gt 0 ]; then
+                [ "$ANS_SIZE" -ge 8589934592 ] || return 0
+            else
+                [ "$(ans_number size_gb)" -ge 8 ] || return 0
+            fi
             ANS_TARGET=pc
             ;;
         *) return 0 ;;

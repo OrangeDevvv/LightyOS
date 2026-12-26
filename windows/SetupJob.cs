@@ -12,6 +12,7 @@ namespace LightyOS.Setup
     {
         public const long StagingSize = 2 * Storage.Gib;
         public const int MinimumGb = 16;
+        const long FreeForWindows = 10 * Storage.Gib;
         const string PowerKey = @"SYSTEM\CurrentControlSet\Control\Session Manager\Power";
         const string StateKey = @"SOFTWARE\LightyOS Setup";
 
@@ -21,12 +22,14 @@ namespace LightyOS.Setup
             if (RuntimeInformation.OSArchitecture != Architecture.X64) return "LightyOS needs a 64-bit Intel or AMD processor.";
             if (!Native.SupportsSse42) return "This processor is too old for LightyOS.";
             if (Native.TotalMemory < 3 * (ulong)Storage.Gib) return "LightyOS needs at least 4 GB of memory to install from Windows.";
-            if (!Native.IsUefi) return "This PC starts in legacy BIOS mode. Use the USB drive option instead.";
-            Native.EnableFirmwareAccess();
-            if (Firmware.SecureBootEnabled)
+            if (Native.IsUefi)
             {
-                secureBoot = true;
-                return "Secure Boot is turned on. LightyOS cannot start until you turn it off in the firmware settings of this PC.";
+                Native.EnableFirmwareAccess();
+                if (Firmware.SecureBootEnabled)
+                {
+                    secureBoot = true;
+                    return "Secure Boot is turned on. LightyOS cannot start until you turn it off in the firmware settings of this PC.";
+                }
             }
             char letter = Environment.GetFolderPath(Environment.SpecialFolder.System)[0];
             if (Storage.IsEncrypted(letter))
@@ -34,9 +37,27 @@ namespace LightyOS.Setup
             return null;
         }
 
+        public static string CheckDisk(SystemDrive drive)
+        {
+            if (Native.IsUefi) return drive.IsGpt ? null : "The Windows disk does not use GPT, so LightyOS cannot be added to it. Use the USB drive option instead.";
+            if (drive.IsGpt) return "The way Windows starts on this PC is not supported. Use the USB drive option instead.";
+            using (FileStream disk = Native.OpenDisk(drive.Disk, false)) return LegacyBoot.CheckDisk(LegacyBoot.ReadSector(disk, drive.SectorSize), drive.Offset, drive.SectorSize);
+        }
+
         public static int MaximumGb(SystemDrive drive)
         {
+            return Math.Max(WindowsMaximumGb(drive), InstallerMaximumGb(drive));
+        }
+
+        static int WindowsMaximumGb(SystemDrive drive)
+        {
             return (int)Math.Max(0, (drive.Size - drive.MinSize - StagingSize - 4 * Storage.Mib) / Storage.Gib);
+        }
+
+        static int InstallerMaximumGb(SystemDrive drive)
+        {
+            if (drive.Size - drive.MinSize < StagingSize + 4 * Storage.Mib) return 0;
+            return (int)Math.Max(0, (drive.Free - StagingSize - FreeForWindows) / Storage.Gib);
         }
 
         public static void WriteUsb(UsbDrive drive, Answers answers, ProgressHandler progress, CancellationToken cancel, Action pointOfNoReturn)
@@ -92,18 +113,20 @@ namespace LightyOS.Setup
                 FindAnswers(iso);
                 if (image.Length > StagingSize - 64 * Storage.Mib) throw new SetupException("The LightyOS image is too big for this version of LightyOS Setup.");
                 SystemDrive drive = Storage.FindSystemDrive();
-                if (!drive.IsGpt) throw new SetupException("The Windows disk does not use GPT.");
+                string problem = CheckDisk(drive);
+                if (problem != null) throw new SetupException(problem);
                 if (sizeGb < MinimumGb || sizeGb > MaximumGb(drive)) throw new SetupException("There is no longer enough free space on " + drive.Letter + ":.");
                 cancel.ThrowIfCancellationRequested();
                 pointOfNoReturn();
                 SaveState(drive);
                 try
                 {
-                    StagingPartition staging = MakeSpace(drive, sizeGb * Storage.Gib, answers, progress);
+                    StagingPartition staging = MakeSpace(drive, sizeGb, answers, progress);
                     CopyFiles(iso, image, staging, answers, progress);
                     progress("Setting up the restart", -1);
                     DisableFastStartup();
-                    Firmware.AddSetupEntry(staging, "\\lighty\\setup.efi");
+                    if (Native.IsUefi) Firmware.AddSetupEntry(staging, "\\lighty\\setup.efi");
+                    else LegacyBoot.AddSetupEntry(iso, image, staging, drive.Offset + drive.Size);
                 }
                 catch (Exception e)
                 {
@@ -124,17 +147,19 @@ namespace LightyOS.Setup
 
         static string Text(Exception e) => e.Message;
 
-        internal static StagingPartition MakeSpace(SystemDrive drive, long size, Answers answers, ProgressHandler progress)
+        internal static StagingPartition MakeSpace(SystemDrive drive, int sizeGb, Answers answers, ProgressHandler progress)
         {
             long end = drive.Offset + drive.Size;
             long stagingOffset = (end - StagingSize) / Storage.Mib * Storage.Mib;
-            long start = (stagingOffset - size) / Storage.Mib * Storage.Mib;
+            bool byWindows = sizeGb <= WindowsMaximumGb(drive);
+            long start = byWindows ? (stagingOffset - sizeGb * Storage.Gib) / Storage.Mib * Storage.Mib : stagingOffset;
             progress("Making room on drive " + drive.Letter + ":  This can take several minutes", -1);
             Storage.Resize(drive, start - drive.Offset);
             progress("Creating the installation partition", -1);
             StagingPartition staging = Storage.CreateStaging(drive, stagingOffset, StagingSize - Storage.Mib);
-            answers.Start = start;
-            answers.Size = staging.Offset - start;
+            answers.SizeGb = sizeGb;
+            answers.Start = byWindows ? start : 0;
+            answers.Size = byWindows ? staging.Offset - start : 0;
             return staging;
         }
 
@@ -189,8 +214,15 @@ namespace LightyOS.Setup
 
         public static void Undo()
         {
-            Native.EnableFirmwareAccess();
-            Firmware.RemoveSetupEntry();
+            if (Native.IsUefi)
+            {
+                Native.EnableFirmwareAccess();
+                Firmware.RemoveSetupEntry();
+            }
+            else
+            {
+                LegacyBoot.RemoveSetupEntry();
+            }
             RestoreState();
         }
 
@@ -222,7 +254,17 @@ namespace LightyOS.Setup
 
         static void DisableFastStartup() => SetFastStartup(0);
 
-        static void SetFastStartup(int value)
+        internal static void ForgetState()
+        {
+            using (RegistryKey state = Registry.LocalMachine.OpenSubKey(StateKey))
+            {
+                if (state == null) return;
+                SetFastStartup(Convert.ToInt32(state.GetValue("FastStartup", 0)));
+            }
+            Registry.LocalMachine.DeleteSubKeyTree(StateKey, false);
+        }
+
+        internal static void SetFastStartup(int value)
         {
             using (RegistryKey power = Registry.LocalMachine.OpenSubKey(PowerKey, true)) power?.SetValue("HiberbootEnabled", value, RegistryValueKind.DWord);
         }

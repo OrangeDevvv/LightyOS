@@ -38,13 +38,7 @@ jobs:
       - name: Choose version
         run: |
           iso=$(basename iso/*.iso)
-          base=v$(sed -E 's/^lightyos-([0-9.]+)-.*/\1/' <<<"$iso")
-          tag=$base
-          n=2
-          while gh release view "$tag" >/dev/null 2>&1; do
-            tag=$base-$n
-            n=$((n + 1))
-          done
+          tag=v$(sed -E 's/^lightyos-([0-9.]+)-.*/\1/' <<<"$iso")
           printf 'ISO=%s\nTAG=%s\n' "$iso" "$tag" >>"$GITHUB_ENV"
       - name: Build Windows installer
         run: |
@@ -58,11 +52,12 @@ jobs:
           SHA: ${{ steps.build.outputs.sha }}
         run: |
           cd release
+          printf '%s %s %s %s\n' "${TAG#v}" "$ISO" "$(stat -c %s "$ISO")" "$(sha256sum "$ISO" | cut -d' ' -f1)" >latest.txt
           sha256sum -- * >SHA256SUMS
           cat >../notes.md <<'EOF'
-          - **LightyOS-Setup.exe**: installs from Windows, on this PC or to a USB drive.
+          - **LightyOS-Setup.exe**: installs, updates and uninstalls LightyOS from Windows, and creates USB drives.
           - **ISO**: for writing a USB drive yourself or for virtual machines.
 
           Turn Secure Boot off first. This is a test version, so back up your files before installing.
           EOF
-          gh release create "$TAG" ./* --target "$SHA" --prerelease --title "LightyOS ${TAG#v}" --notes-file ../notes.md
+          gh release create "$TAG" ./* --target "$SHA" --latest --title "LightyOS ${TAG#v}" --notes-file ../notes.md

@@ -6,11 +6,11 @@ A small Linux system that only runs Steam games. It starts in a text menu, with 
 
 ## Install
 
-You need a 64-bit PC with 4 GB of memory and Secure Boot turned off.
+You need a 64-bit PC with 4 GB of memory, a processor with SSE4.2 (most made since 2009) and a graphics card with Vulkan. Both UEFI and older BIOS PCs work. If the PC has Secure Boot, turn it off.
 
-**From Windows:** download `LightyOS-Setup.exe` from the [releases](https://github.com/OrangeDevvv/LightyOS/releases) and open it. There is nothing to install. It can:
+**From Windows:** download `LightyOS-Setup.exe` from the [releases](https://github.com/OrangeDevvv/LightyOS/releases) and open it. It needs Windows 10 or 11. There is nothing to install. It can:
 
-- install LightyOS on this PC next to Windows (UEFI only, without BitLocker)
+- install LightyOS on this PC next to Windows (without BitLocker)
 - create a USB drive that installs LightyOS on another PC
 
 You can choose the settings in Windows or when LightyOS starts. The program is not signed, so Windows may show a SmartScreen warning.
@@ -22,6 +22,14 @@ sudo dd if=lightyos-DATE-x86_64.iso of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
 When another system is installed, a menu lets you choose which one to start.
+
+## Update
+
+Choose **Update** in the LightyOS menu to look for a new version and install it, or open `LightyOS-Setup.exe` in Windows and choose **Update LightyOS**. Games, accounts and settings are kept. LightyOS never looks for updates in the background.
+
+## Uninstall
+
+Open `LightyOS-Setup.exe` in Windows and choose **Uninstall LightyOS**. It deletes LightyOS and its games, repairs the Windows startup files and gives the space back to Windows.
 
 ## Controls
 

@@ -18,7 +18,7 @@ mapfile -t uid_filter < <(printf '!\n-uid\n%s\n' "${uids[@]}")
 mapfile -t gid_filter < <(printf '!\n-gid\n%s\n' "${gids[@]}")
 find "$R" -xdev "${uid_filter[@]}" -exec chown -h root {} +
 find "$R" -xdev "${gid_filter[@]}" -exec chgrp -h root {} +
-for f in usr/bin/lighty usr/bin/lighty-play usr/bin/lighty-steam-run usr/bin/lighty-steam-login usr/bin/lighty-steam-library usr/lib/lighty/installer usr/lib/lighty/lighty-sys usr/lib/lighty/live-session; do
+for f in usr/bin/grub-mount usr/bin/lighty usr/bin/lighty-play usr/bin/lighty-steam-run usr/bin/lighty-steam-login usr/bin/lighty-steam-library usr/lib/lighty/installer usr/lib/lighty/lighty-sys usr/lib/lighty/live-session; do
     [ -f "$R/$f" ] && chmod 755 "$R/$f"
 done
 chmod 440 "$R/etc/sudoers.d/lighty"
@@ -91,6 +91,9 @@ rm -rf "$R/usr/lib/debug"
 rm -f "$R/var/lib/lighty/stamp."* 2>/dev/null || true
 rm -rf "$R/var/cache"/* "$R/var/log"/* "$R/root"/.[a-z]* 2>/dev/null || true
 mkdir -p "$R/var/log"
+
+(. "$R/usr/lib/lighty/updatelib.sh" && up_etc_sums "$R") >"$BUILD/etc.sums"
+install -m644 "$BUILD/etc.sums" "$R/usr/share/lighty/etc.sums"
 
 du -sm "$R" | cut -f1 >"$BUILD/rootfs.mb"
 done_mark 80-rootfs

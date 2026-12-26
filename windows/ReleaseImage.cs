@@ -13,9 +13,11 @@ namespace LightyOS.Setup
         const string Downloads = "https://github.com/OrangeDevvv/LightyOS/releases/download/";
 
         public static readonly string Tag = Metadata("ReleaseTag");
-        static readonly string FileName = Metadata("IsoName");
-        static readonly string Sha256 = Metadata("IsoSha256");
-        static readonly long Size = long.Parse(Metadata("IsoSize"));
+        public static readonly string FileName = Metadata("IsoName");
+        public static readonly string Sha256 = Metadata("IsoSha256");
+        public static readonly long Size = long.Parse(Metadata("IsoSize"));
+
+        public static string Version => Tag.TrimStart('v');
 
         static string Metadata(string key)
         {

@@ -22,6 +22,8 @@ namespace LightyOS.Setup
         const int Content = PageWidth - 2 * Left0;
 
         readonly List<Panel> pages = new List<Panel>();
+        readonly Panel installed, updating, removing;
+        Panel home;
         readonly Panel welcome, pending, blocked, usb, config, confirm, working, done;
 
         readonly Label blockedText = Theme.Label("", Left0, 130, Content, 200, 11F);
@@ -90,8 +92,28 @@ namespace LightyOS.Setup
                 Theme.Card("Install on this PC", "Keep Windows and choose between them when the PC starts.", Left0, 286, Content, 116, async (s, e) => await ShowPc()),
                 Theme.Label("Nothing changes until you confirm.", Left0, 484, Content, 24, 9F, false, Theme.Muted));
 
+            installed = Page("LightyOS is installed",
+                Theme.Label("What do you want to do?", Left0, 92, Content, 28, 11F, false, Theme.Muted),
+                Theme.Card("Update LightyOS", "Keep your games, account, Wi-Fi and settings.", Left0, 132, Content, 100, (s, e) => Open(updating)),
+                Theme.Card("Uninstall LightyOS", "Delete it and give the space back to Windows.", Left0, 244, Content, 100, (s, e) => Open(removing)),
+                Theme.Card("Create a USB drive", "Install LightyOS on another PC.", Left0, 356, Content, 100, (s, e) => ShowUsb()),
+                Theme.Label("Nothing changes until you confirm.", Left0, 484, Content, 24, 9F, false, Theme.Muted));
+
+            updating = Page("Update LightyOS",
+                Theme.Label("The new version is copied to Windows and LightyOS installs it the next time it starts.\n\n" +
+                    "Your games, account, Wi-Fi and settings are kept.\n\nIf this version is already installed, nothing changes.", Left0, 110, Content, 250, 11F),
+                Primary("Update", async (s, e) => await RunUpdate()), Back((s, e) => Open(home)));
+
+            removing = Page("Uninstall LightyOS",
+                Theme.Label("\u2022  LightyOS and everything saved in it, including its games, will be deleted.\n\n" +
+                    "\u2022  The Windows start files are repaired and the start menu is removed.\n\n" +
+                    "\u2022  The space goes back to Windows. Your Windows files stay in place.\n\n" +
+                    "\u2022  If you have another Linux that starts from the LightyOS menu, you will have to repair its boot loader.\n\n" +
+                    "Keep a laptop plugged in.", Left0, 110, Content, 300, 11F),
+                Primary("Delete LightyOS", async (s, e) => await RunUninstall()), Back((s, e) => Open(home)));
+
             blockedAction = Primary("", (s, e) => blockedClick());
-            blocked = Page("LightyOS cannot be installed yet", blockedText, blockedAction, Back((s, e) => Open(welcome)));
+            blocked = Page("LightyOS cannot be installed yet", blockedText, blockedAction, Back((s, e) => Open(home)));
 
             pending = Page("LightyOS is ready to install", pendingText,
                 Primary("Restart now", (s, e) => Restart("/r /t 0")),
@@ -103,7 +125,7 @@ namespace LightyOS.Setup
                 Theme.Label("USB drive", Left0, 142, 300, 22, 10F, false, Theme.Muted), drives,
                 Theme.Button("Refresh", Left0 + 484, 166, 140, 30, false, (s, e) => LoadDrives()),
                 Theme.Label("When do you want to configure LightyOS?", Left0, 232, Content, 24, 10F, false, Theme.Muted), when, usbError,
-                Primary("Next", (s, e) => UsbNext()), Back((s, e) => Open(welcome)));
+                Primary("Next", (s, e) => UsbNext()), Back((s, e) => Open(home)));
 
             pcTarget.Controls.AddRange(new Control[] { Theme.Label("Space for LightyOS and your games (GB)", 0, 0, 400, 22, 10F, false, Theme.Muted), pcSize, pcSizeHint });
             usbTarget.Controls.AddRange(new Control[] { Theme.Label("On the PC where you use the USB drive", 0, 0, 400, 22, 10F, false, Theme.Muted), keepSystem, usbSize, eraseDisk });
@@ -129,7 +151,7 @@ namespace LightyOS.Setup
                 Theme.Label("Keyboard", Left0, 308, 300, 22, 10F, false, Theme.Muted), keyboard,
                 Theme.Label("Time zone", Left0 + 324, 308, 300, 22, 10F, false, Theme.Muted), zone,
                 configError, later,
-                Theme.Button("Back", PageWidth - Left0 - 272, 472, 100, 40, false, (s, e) => Open(forPc ? welcome : usb)),
+                Theme.Button("Back", PageWidth - Left0 - 272, 472, 100, 40, false, (s, e) => Open(forPc ? home : usb)),
                 Primary("Next", (s, e) => ConfigNext()));
             hostName.Text = "lightyos";
             keyboard.Items.AddRange(Locales.Keyboards);
@@ -148,8 +170,9 @@ namespace LightyOS.Setup
             doneSecondary = Theme.Button("Restart later", PageWidth - Left0 - 332, 472, 160, 40, false, (s, e) => Close());
             done = Page(null, doneTitle, doneText, donePrimary, doneSecondary);
 
+            home = welcome;
             FormClosing += (s, e) => e.Cancel = busy;
-            Open(welcome);
+            Open(home);
             ResumeLayout(false);
             Shown += async (s, e) => await CheckPending();
         }
@@ -197,11 +220,58 @@ namespace LightyOS.Setup
         {
             try
             {
-                if (await Task.Run(() => Storage.HasStaging)) Open(pending);
+                bool staging = false, found = false;
+                if (!await Busy("Checking this PC", () => Task.Run(() =>
+                {
+                    staging = Storage.HasStaging;
+                    if (!staging) found = Installed.Find().Count > 0;
+                }))) return;
+                if (found) home = installed;
+                Open(staging ? pending : home);
             }
             catch (Exception e) when (IsExpected(e))
             {
+                Open(home);
             }
+        }
+
+        async Task RunUpdate()
+        {
+            busy = true;
+            cancelButton.Visible = true;
+            Report("Starting", -1);
+            Open(working);
+            using (cancel = new CancellationTokenSource())
+            {
+                CancellationToken token = cancel.Token;
+                Action noReturn = () => Invoke((Action)(() => cancelButton.Visible = false));
+                try
+                {
+                    await Task.Run(() => Installed.PrepareUpdate(ReportSafe, token, noReturn));
+                    Finish("The update is ready", "Restart the PC and start LightyOS. It installs the update by itself and keeps your games and settings.\n\n" +
+                        "When it has finished you can delete the folder \"LightyOS Update\" on the Windows drive.", true);
+                }
+                catch (Exception e) when (token.IsCancellationRequested && (e is OperationCanceledException || e is WebException || e is IOException))
+                {
+                    Open(updating);
+                }
+                catch (Exception e) when (IsExpected(e))
+                {
+                    Block(e.Message);
+                }
+                finally
+                {
+                    busy = false;
+                }
+            }
+            cancel = null;
+        }
+
+        async Task RunUninstall()
+        {
+            if (!await Busy("Uninstalling LightyOS", () => Task.Run(() => Installed.Uninstall(ReportSafe)))) return;
+            home = welcome;
+            Finish("LightyOS was uninstalled", "Windows starts directly again and has its space back.", false);
         }
 
         async Task<bool> Busy(string text, Func<Task> work)
@@ -275,7 +345,9 @@ namespace LightyOS.Setup
             bool ok = await Busy("Checking this PC", () => Task.Run(() =>
             {
                 problem = SetupJob.CheckComputer(out secureBoot);
-                if (problem == null) systemDrive = Storage.FindSystemDrive();
+                if (problem != null) return;
+                systemDrive = Storage.FindSystemDrive();
+                problem = SetupJob.CheckDisk(systemDrive);
             }));
             if (!ok) return;
             if (problem != null)
@@ -285,8 +357,7 @@ namespace LightyOS.Setup
                 return;
             }
             int maximum = SetupJob.MaximumGb(systemDrive);
-            if (!systemDrive.IsGpt) Block("The Windows disk does not use GPT. Use the USB drive option instead.");
-            else if (maximum < SetupJob.MinimumGb) Block("Windows can only free " + Math.Max(0, maximum) + " GB on drive " + systemDrive.Letter + ":. LightyOS needs at least " + SetupJob.MinimumGb + " GB.\n\nFree up space on the drive, or use the USB drive option instead: it can usually make more room.");
+            if (maximum < SetupJob.MinimumGb) Block("Windows can only free " + Math.Max(0, maximum) + " GB on drive " + systemDrive.Letter + ":. LightyOS needs at least " + SetupJob.MinimumGb + " GB.\n\nFree up space on the drive and try again.");
             else
             {
                 pcSize.Minimum = SetupJob.MinimumGb;

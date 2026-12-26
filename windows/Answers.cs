@@ -57,8 +57,8 @@ namespace LightyOS.Setup
             {
                 add("offset", Offset);
                 add("mode", Mode);
-                add("size_gb", SizeGb);
             }
+            add("size_gb", SizeGb);
             if (Automatic)
             {
                 add("hostname", HostName);

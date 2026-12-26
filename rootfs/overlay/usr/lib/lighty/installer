@@ -102,12 +102,17 @@ plan_alongside() {
         exit 1
     fi
     local largest free_b=0 best_part="" best_shr=0 part shr kind
+    if [ "$ANS_TARGET" != pc ] && ! dl_has_slot "$DISK"; then
+        msg "This disk already has 4 primary partitions, which is the most its partition table allows. Delete one that you don't need, or choose 'Erase entire disk'."
+        exit 1
+    fi
     largest=$(dl_free_regions "$DISK" | dl_largest_free)
     [ -n "$largest" ] && free_b=${largest##*$'\t'}
     while IFS=$'\t' read -r kind part; do
         case $kind in
             bitlocker) continue ;;
             windows | ntfs-data | linux)
+                [ "$ANS_TARGET" != pc ] || [ "$kind" = windows ] || continue
                 shr=$(dl_shrinkable_bytes "$part")
                 if [ "$shr" -gt "$best_shr" ]; then best_shr=$shr; best_part=$part; fi
                 ;;
@@ -130,9 +135,12 @@ plan_alongside() {
         exit 1
     fi
     local reserve=$((UEFI == 1 ? 600 * 1048576 : 4 * 1048576))
-    local max_b=$((free_b + best_shr - reserve - 512 * 1048576))
+    local adjacent=0 max_b
+    [ -z "$best_part" ] || adjacent=$(dl_free_after "$best_part")
+    max_b=$((best_shr + adjacent > free_b ? best_shr + adjacent : free_b))
+    max_b=$((max_b - reserve - 512 * 1048576))
     [ "$max_b" -ge $((8 * 1073741824)) ] || { msg "Not enough usable space (need at least 8 GB)."; exit 1; }
-    if [ "$AUTO" = 1 ]; then
+    if [ "$AUTO" = 1 ] || [ "$ANS_TARGET" = pc ]; then
         WANT_GB=$ANS_SIZE_GB
         [ "$WANT_GB" -le $((max_b / 1073741824)) ] || WANT_GB=$((max_b / 1073741824))
     else
@@ -142,7 +150,7 @@ plan_alongside() {
     SHRINK_PART=""
     if [ "$free_b" -lt $((WANT_B + reserve)) ]; then
         SHRINK_PART=$best_part
-        SHRINK_TAKE=$((WANT_B + reserve - free_b))
+        SHRINK_TAKE=$((WANT_B + reserve - adjacent))
     fi
 }
 
@@ -203,7 +211,6 @@ summary() {
 
 plan_prepared() {
     local ss reason part
-    [ "$UEFI" = 1 ] || die "The prepared installation needs UEFI."
     for part in $(printf '%s\n' "$DETECTED" | awk -F'\t' '$1 == "windows" { print $2 }'); do
         reason=$(dl_ntfs_info "$part" 2>&1 || true)
         case $reason in *hibernat*) die "Windows is hibernated. Start Windows, restart it from the Start menu and run LightyOS Setup again." ;; esac
@@ -215,14 +222,36 @@ plan_prepared() {
 }
 
 partition_prepared() {
-    local ss
+    local ss start sectors end
     dl_backup_table "$DISK" "$BACKUP_DIR"
     ss=$(blockdev --getss "$DISK")
+    start=$((ANS_START / ss))
+    sectors=$((ANS_SIZE / ss))
     ESP_NEW=0
-    ESP_PART=$(dl_esp_parts "$DISK" | head -n1)
-    [ -n "$ESP_PART" ] || die "The EFI system partition was not found."
-    ROOT_PART=$(dl_add_part "$DISK" $((ANS_START / ss)) $((ANS_SIZE / ss)) L) || die "Could not create the root partition."
+    ESP_PART=""
+    if [ "$UEFI" = 1 ]; then
+        ESP_PART=$(dl_esp_parts "$DISK" | head -n1)
+        [ -n "$ESP_PART" ] || die "The EFI system partition was not found."
+    fi
+    release_setup
+    if [ -z "$SETUP_DEV" ]; then
+        end=$(dl_free_regions "$DISK" | dl_region_end "$start")
+        [ -n "$end" ] || die "The space reserved for LightyOS is no longer free."
+        sectors=$((end - start))
+    fi
+    ROOT_PART=$(dl_add_part "$DISK" "$start" "$sectors" L) || die "Could not create the root partition."
     [ -n "$ROOT_PART" ] || die "Could not create the root partition."
+}
+
+setup_is_idle() {
+    ! findmnt -S "$SETUP_DEV" >/dev/null && [ "$(blkid -o value -s LABEL "$SETUP_DEV")" = LIGHTYSETUP ]
+}
+
+release_setup() {
+    [ "$ANS_TARGET" = pc ] && [ "$(dl_table_type "$DISK")" = dos ] || return 0
+    setup_is_idle || die "The installer could not be loaded into memory. Nothing was installed."
+    run dl_delete_part "$SETUP_DEV" || die "Could not remove the installation partition."
+    SETUP_DEV=""
 }
 
 remove_setup() {
@@ -235,7 +264,8 @@ remove_setup() {
     for id in $(efibootmgr 2>/dev/null | sed -nE 's/^Boot([0-9A-Fa-f]{4})\*? LightyOS Setup.*/\1/p'); do
         run efibootmgr -b "$id" -B
     done
-    if findmnt -S "$SETUP_DEV" >/dev/null || [ "$(blkid -o value -s LABEL "$SETUP_DEV")" != LIGHTYSETUP ]; then
+    [ -n "$SETUP_DEV" ] || return 0
+    if ! setup_is_idle; then
         say "setup partition left in place"
         return 0
     fi
@@ -248,10 +278,11 @@ partition_alongside() {
     if [ -n "$SHRINK_PART" ]; then
         local cur new
         cur=$(dl_part_size_bytes "$SHRINK_PART")
-        new=$(dl_shrink_target "$cur" "$SHRINK_TAKE")
+        new=$(dl_shrink_target "$cur" "$SHRINK_TAKE" 0)
         say "shrinking $SHRINK_PART from $cur to $new"
         dl_shrink_part "$SHRINK_PART" "$new" >>"$LOG" 2>&1 || die "Shrinking $SHRINK_PART failed. The partition table backup is in $BACKUP_DIR."
     fi
+    release_setup
     local region start sectors ss
     ss=$(blockdev --getss "$DISK")
     region=$(dl_free_regions "$DISK" | dl_largest_free)
@@ -275,6 +306,7 @@ partition_alongside() {
         start=${region%%$'\t'*}
     fi
     sectors=$((WANT_B / ss))
+    [ "$ANS_TARGET" != pc ] || [ -n "$SETUP_DEV" ] || sectors=$(($(dl_free_regions "$DISK" | dl_region_end "$start") - start))
     ROOT_PART=$(dl_add_part "$DISK" "$start" "$sectors" L) || die "Could not create the root partition."
 }
 
@@ -497,6 +529,7 @@ main() {
     if [ "$ANS_TARGET" = pc ]; then
         DISK=$(dl_disk_of "$SETUP_DEV")
         MODE=prepared
+        [ "$ANS_START" -gt 0 ] || MODE=alongside
         detect_systems
     elif [ "$AUTO" = 1 ]; then
         auto_disk
@@ -521,7 +554,7 @@ main() {
         summary || exit 1
     fi
     do_install
-    dialog --backtitle "$BT" --no-cancel --pause "LightyOS is installed.\n\n$([ "$MODE" = prepared ] || echo "Remove the installation medium. ")The computer will restart." 11 60 15
+    dialog --backtitle "$BT" --no-cancel --pause "LightyOS is installed.\n\n$([ "$ANS_TARGET" = pc ] || echo "Remove the installation medium. ")The computer will restart." 11 60 15
     systemctl reboot
 }
 

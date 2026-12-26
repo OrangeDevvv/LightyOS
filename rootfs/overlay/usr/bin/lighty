@@ -97,28 +97,78 @@ menu_audio() {
     wpctl set-volume @DEFAULT_AUDIO_SINK@ "$v%"
 }
 
-menu_update() {
+run_update() {
+    local log msg
+    log=$(mktemp)
+    $SYS "$@" 2>"$log" | dialog --backtitle "$BT" --title "Updating LightyOS" --gauge "Starting. Do not turn off the PC." 9 70 0
+    if [ "${PIPESTATUS[0]}" -ne 0 ]; then
+        msg=$(tail -n 3 "$log")
+        rm -f "$log"
+        info "${msg:-The update failed.}"
+        return 1
+    fi
+    rm -f "$log"
+    dialog --backtitle "$BT" --no-cancel --pause "LightyOS is updated. The PC will restart." 10 60 10
+    $SYS reboot
+    sleep infinity
+}
+
+update_here() {
     local r cur new
-    clear
-    r=$($SYS update-check 2>&1) || { info "Update check failed:\n$r"; return 0; }
+    dialog --backtitle "$BT" --infobox "Looking for a new version..." 5 50
+    r=$($SYS update-check 2>&1) || { info "$r"; return 0; }
     cur=${r%%$'\t'*}
     new=${r##*$'\t'}
-    if [ "$cur" = "$new" ]; then info "LightyOS $cur is up to date."; return 0; fi
-    ask "Update LightyOS $cur -> $new?\n\n/home and your settings are kept. A reboot is needed afterwards." || return 0
-    clear
-    if $SYS update-apply; then info "Updated. Reboot to use the new system."; else pause; fi
+    if [ "$cur" = "$new" ] || [ "$(printf '%s\n%s\n' "$cur" "$new" | sort -V | tail -n1)" = "$cur" ]; then
+        info "LightyOS $cur is up to date."
+        return 0
+    fi
+    dialog --backtitle "$BT" --title "New version" --yes-label "Update" --no-label "Cancel" --yesno "LightyOS $new is available. You have $cur.\n\nYour games, account, Wi-Fi and settings are kept. The PC restarts when it finishes.\n\nKeep a laptop plugged in." 13 70 || return 0
+    run_update update-apply online || true
+}
+
+menu_update() {
+    local c
+    c=$(dlg --menu "Update LightyOS" 12 60 3 here "Update here" windows "Update from Windows") || return 0
+    case $c in
+        here) update_here ;;
+        windows) info "1. Start Windows.\n2. Open LightyOS-Setup.exe.\n3. Choose Update.\n\nYour games, account and settings are kept." ;;
+    esac
+}
+
+menu_uninstall() {
+    if [ -f /etc/lighty/has-other-os ]; then
+        info "LightyOS is uninstalled from Windows:\n\n1. Start Windows.\n2. Open LightyOS-Setup.exe.\n3. Choose Uninstall.\n\nWindows gets its start files and the space back."
+    else
+        info "LightyOS is the only system on this PC, so there is nothing to go back to.\n\nTo replace it, install another system from a USB drive."
+    fi
+}
+
+waiting_update() {
+    local r cur new
+    r=$($SYS update-waiting 2>/dev/null) || return 0
+    case $r in
+        finish)
+            dialog --backtitle "$BT" --infobox "Finishing the last update..." 5 50
+            run_update update-finish || true
+            ;;
+        windows*)
+            IFS=$'\t' read -r _ cur new <<<"$r"
+            dialog --backtitle "$BT" --title "Update from Windows" --pause "LightyOS will be updated from $cur to $new.\n\nYour games, account and settings are kept." 13 65 10 || return 0
+            run_update update-apply windows || true
+            ;;
+    esac
 }
 
 menu_settings() {
     local c ms
-    c=$(dlg --menu "Settings" 18 60 8 wifi "Select Wi-Fi" bt "Bluetooth controller" audio "Audio (wpctl)" gs "gamescope options" upd "Update LightyOS" mit "Mitigations" term "Terminal") || return 0
+    c=$(dlg --menu "Settings" 17 60 7 wifi "Select Wi-Fi" bt "Bluetooth controller" audio "Audio (wpctl)" gs "gamescope options" mit "Mitigations" term "Terminal") || return 0
     case $c in
         wifi) wifi_menu ;;
         bt) bt_menu ;;
         audio) menu_audio ;;
         gs) menu_gamescope ;;
         term) clear; LIGHTY_NO_AUTO=1 bash -l ;;
-        upd) menu_update ;;
         mit)
             ms=$($SYS mitigations-state 2>/dev/null || echo unknown)
             if [ "$ms" = off ]; then
@@ -171,14 +221,17 @@ require_login() {
     done
 }
 
+waiting_update
 while :; do
     require_login
-    c=$(dlg --no-cancel --menu "LightyOS" 17 60 7 play "Play" download "Download games" manage "Manage games" set "Settings" power "Power" logout "Log out") || continue
+    c=$(dlg --no-cancel --menu "LightyOS" 18 60 9 play "Play" download "Download games" manage "Manage games" set "Settings" update "Update" uninstall "Uninstall" power "Power" logout "Log out") || continue
     case $c in
         play) menu_play ;;
         download) menu_download ;;
         manage) menu_manage ;;
         set) menu_settings ;;
+        update) menu_update ;;
+        uninstall) menu_uninstall ;;
         power) menu_power ;;
         logout) ask "Log out of Steam?\n\nInstalled games are kept." && steam_logout ;;
     esac

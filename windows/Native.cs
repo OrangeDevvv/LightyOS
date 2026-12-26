@@ -55,6 +55,9 @@ namespace LightyOS.Setup
         [return: MarshalAs(UnmanagedType.Bool)]
         static extern bool GetFirmwareType(out uint type);
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern uint QueryDosDeviceW(string name, StringBuilder target, int length);
+
         [DllImport("kernel32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         static extern bool IsProcessorFeaturePresent(uint feature);
@@ -142,6 +145,13 @@ namespace LightyOS.Setup
         public static FileStream OpenFile(string path)
         {
             return new FileStream(Open(path, false, OpenExisting), FileAccess.Read, 1 << 16);
+        }
+
+        public static string DevicePath(string volume)
+        {
+            var target = new StringBuilder(1024);
+            if (QueryDosDeviceW(volume.Substring(4).TrimEnd('\\'), target, target.Capacity) == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+            return target.ToString();
         }
 
         public static void CreateDirectory(string path)

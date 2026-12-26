@@ -2,7 +2,7 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 mkdirs
-is_done 50-firmware && exit 0
+is_done 50-firmware && cmp -s "$0" "$LFS/lighty/firmware.sh" && exit 0
 
 fwdir=$CACHE/linux-firmware
 if [ ! -d "$fwdir/.git" ]; then
@@ -34,6 +34,16 @@ want=(
     intel/sof-ace-tplg
     rtl_bt
     rtlwifi
+    ath9k_htc
+    ath10k/QCA6174
+    ath10k/QCA9377
+    ath10k/QCA9888
+    ath10k/QCA988X
+    brcm/bcm43xx-0.fw
+    brcm/bcm43xx_hdr-0.fw
+    rt2*.bin
+    rt3*.bin
+    mt7601u.bin
     regulatory.db
     regulatory.db.p7s
     amd-ucode
@@ -52,4 +62,5 @@ find "$dest" -type f \( -name '*.xz' -o -name '*.zst' \) -prune -o -type f -prin
 find "$dest" -xtype l -delete
 
 du -sh "$dest" | tee "$BUILD/firmware.size"
+cp "$0" "$LFS/lighty/firmware.sh"
 done_mark 50-firmware

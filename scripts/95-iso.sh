@@ -30,6 +30,9 @@ configfile /lighty/setup.cfg
 EOF
 grub-mkimage -O x86_64-efi -p /boot/grub -c "$BUILD/setup-early.cfg" -o "$I/lighty/setup.efi" \
     part_gpt fat normal configfile linux search search_label all_video efi_gop boot echo test
+grub-mkimage -O i386-pc -p /boot/grub -c "$BUILD/setup-early.cfg" -o "$I/lighty/setup.img" \
+    biosdisk part_msdos fat normal configfile linux search search_label all_video boot echo test
+cp /usr/lib/grub/i386-pc/boot.img "$I/lighty/setup.mbr"
 
 cat >"$I/boot/grub/grub.cfg" <<EOF
 set timeout=3

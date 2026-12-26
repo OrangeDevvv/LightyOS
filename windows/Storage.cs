@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Management;
 using System.Threading;
+using Microsoft.Win32;
 
 namespace LightyOS.Setup
 {
@@ -35,6 +36,7 @@ namespace LightyOS.Setup
         public long MinSize;
         public long MaxSize;
         public int SectorSize;
+        public long Free;
         public bool IsGpt;
         public bool IsRaid;
     }
@@ -44,6 +46,7 @@ namespace LightyOS.Setup
         public const string StagingLabel = "LIGHTYSETUP";
         public const long Mib = 1024 * 1024;
         public const long Gib = 1024 * Mib;
+        const byte Fat32 = 12;
         const string BasicData = "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}";
 
         static ManagementScope Scope(string path)
@@ -96,7 +99,17 @@ namespace LightyOS.Setup
             ManagementObject partition = Query("SELECT * FROM MSFT_Partition WHERE DriveLetter = '" + letter + "'").FirstOrDefault();
             if (partition == null) throw new SetupException("The Windows partition was not found.");
             ManagementObject disk = Query("SELECT * FROM MSFT_Disk WHERE Number = " + partition["DiskNumber"]).First();
-            ManagementBaseObject supported = Invoke(partition, "GetSupportedSize", "Windows could not tell how much space can be freed.");
+            ManagementObject volume = Query("SELECT * FROM MSFT_Volume WHERE DriveLetter = '" + letter + "'").FirstOrDefault();
+            ManagementBaseObject supported;
+            try
+            {
+                supported = Invoke(partition, "GetSupportedSize", "Windows could not tell how much space can be freed.");
+            }
+            catch (SetupException) when (IsDirty(letter))
+            {
+                ScheduleCheck(letter);
+                throw new SetupException("Drive " + letter + ": has to be checked by Windows first. The check is ready: restart the PC, let it finish and open LightyOS Setup again.");
+            }
             return new SystemDrive
             {
                 Disk = Convert.ToInt32(partition["DiskNumber"]),
@@ -106,10 +119,28 @@ namespace LightyOS.Setup
                 Size = Convert.ToInt64(partition["Size"]),
                 MinSize = Convert.ToInt64(supported["SizeMin"]),
                 MaxSize = Convert.ToInt64(supported["SizeMax"]),
+                Free = volume == null ? 0 : Convert.ToInt64(volume["SizeRemaining"]),
                 SectorSize = Convert.ToInt32(disk["LogicalSectorSize"]),
                 IsGpt = Convert.ToInt32(disk["PartitionStyle"]) == 2,
                 IsRaid = Convert.ToInt32(disk["BusType"]) == 8
             };
+        }
+
+        static bool IsDirty(char letter)
+        {
+            ManagementObject volume = Query("SELECT DirtyBitSet FROM Win32_Volume WHERE DriveLetter = '" + letter + ":'", @"\\.\ROOT\cimv2").FirstOrDefault();
+            return volume != null && volume["DirtyBitSet"] is bool dirty && dirty;
+        }
+
+        static void ScheduleCheck(char letter)
+        {
+            string check = @"autocheck autochk /p \??\" + letter + ":";
+            using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager", true))
+            {
+                string[] commands = key.GetValue("BootExecute") as string[] ?? new[] { "autocheck autochk *" };
+                if (!commands.Contains(check, StringComparer.OrdinalIgnoreCase))
+                    key.SetValue("BootExecute", new[] { check }.Concat(commands).ToArray(), RegistryValueKind.MultiString);
+            }
         }
 
         public static void Resize(SystemDrive drive, long size)
@@ -121,10 +152,21 @@ namespace LightyOS.Setup
         public static StagingPartition CreateStaging(SystemDrive drive, long offset, long size)
         {
             ManagementObject disk = Query("SELECT * FROM MSFT_Disk WHERE Number = " + drive.Disk).First();
-            ManagementBaseObject output = Invoke(disk, "CreatePartition", "Windows could not create the installation partition.",
-                "Offset", (ulong)offset, "Size", (ulong)size, "GptType", BasicData, "AssignDriveLetter", false);
-            var created = (ManagementBaseObject)output["CreatedPartition"];
-            uint number = Convert.ToUInt32(created["PartitionNumber"]);
+            uint number;
+            if (drive.IsGpt)
+            {
+                ManagementBaseObject output = Invoke(disk, "CreatePartition", "Windows could not create the installation partition.",
+                    "Offset", (ulong)offset, "Size", (ulong)size, "GptType", BasicData, "AssignDriveLetter", false);
+                number = Convert.ToUInt32(((ManagementBaseObject)output["CreatedPartition"])["PartitionNumber"]);
+            }
+            else
+            {
+                LegacyBoot.CreatePrimaryPartition(drive.Disk, offset, size, Fat32);
+                Invoke(disk, "Refresh", "Windows could not read the disk again.");
+                ManagementObject created = Query("SELECT * FROM MSFT_Partition WHERE DiskNumber = " + drive.Disk).FirstOrDefault(p => Convert.ToInt64(p["Offset"]) == offset);
+                if (created == null) throw new SetupException("Windows did not create the installation partition in the expected place.");
+                number = Convert.ToUInt32(created["PartitionNumber"]);
+            }
             try
             {
                 return Format(drive, number);
@@ -154,9 +196,32 @@ namespace LightyOS.Setup
                 Offset = Convert.ToInt64(partition["Offset"]),
                 Size = Convert.ToInt64(partition["Size"]),
                 SectorSize = drive.SectorSize,
-                Guid = Guid.Parse((string)partition["Guid"]),
+                Guid = drive.IsGpt ? Guid.Parse((string)partition["Guid"]) : Guid.Empty,
                 VolumePath = (string)volume["Path"]
             };
+        }
+
+        public static List<LightyPartition> Partitions()
+        {
+            return Query("SELECT * FROM MSFT_Partition")
+                .Where(p => Convert.ToInt64(p["Size"]) >= 4 * Gib)
+                .Select(p => new LightyPartition { Disk = Convert.ToInt32(p["DiskNumber"]), Number = Convert.ToUInt32(p["PartitionNumber"]), Offset = Convert.ToInt64(p["Offset"]) })
+                .ToList();
+        }
+
+        public static void DeletePartition(LightyPartition target)
+        {
+            ManagementObject partition = Query("SELECT * FROM MSFT_Partition WHERE DiskNumber = " + target.Disk).FirstOrDefault(p => Convert.ToInt64(p["Offset"]) == target.Offset);
+            if (partition == null) return;
+            try
+            {
+                Invoke(partition, "DeleteObject", "Windows could not delete the LightyOS partition.");
+            }
+            catch (Exception e) when (e is SetupException || e is ManagementException)
+            {
+                LegacyBoot.DeletePartition(target.Disk, target.Offset);
+                Query("SELECT * FROM MSFT_Disk WHERE Number = " + target.Disk).First().InvokeMethod("Refresh", null);
+            }
         }
 
         public static bool HasStaging => Query("SELECT * FROM MSFT_Volume WHERE FileSystemLabel = '" + StagingLabel + "'").Count > 0;

@@ -203,15 +203,17 @@ dl_part_size_bytes() {
 }
 
 dl_shrink_part() {
-    local part=$1 new_bytes=$2 t disk n ss sectors
+    local part=$1 new_bytes=$2 t disk n ss sectors clean=1
     t=$(dl_fstype "$part")
     disk=$(dl_disk_of "$part")
     n=$(dl_part_number "$part")
     ss=$(blockdev --getss "$disk")
     case $t in
         ntfs)
+            ntfsresize --info -P "$part" >/dev/null 2>&1 || clean=0
             ntfsresize -n -f -P -s "$new_bytes" "$part" || return 1
             printf 'y\n' | ntfsresize -f -P -s "$new_bytes" "$part" || return 1
+            if [ "$clean" = 1 ] && ntfsresize --info -f -P "$part" >/dev/null 2>&1; then ntfsfix -d "$part" || true; fi
             ;;
         ext4 | ext3 | ext2)
             e2fsck -fy "$part" || [ $? -le 1 ] || return 1
@@ -242,6 +244,25 @@ dl_add_part() {
 dl_region_is_free() {
     local start=$1 sectors=$2
     awk -v s="$start" -v n="$sectors" '$1 <= s && $1 + $2 >= s + n { found = 1 } END { exit !found }'
+}
+
+dl_region_end() {
+    awk -v s="$1" '$1 <= s && $1 + $2 > s { print $1 + $2; exit }'
+}
+
+dl_free_after() {
+    local part=$1 disk ss end
+    disk=$(dl_disk_of "$part")
+    ss=$(blockdev --getss "$disk")
+    end=$(($(dl_part_start "$part") * 512 / ss + $(dl_part_size_bytes "$part") / ss))
+    dl_free_regions "$disk" | awk -v e="$end" -v slack=$((DL_MIB / ss)) '
+        $1 >= e && $1 <= e + slack { found = $3 } END { print found + 0 }'
+}
+
+dl_has_slot() {
+    local disk=$1
+    [ "$(dl_table_type "$disk")" = dos ] || return 0
+    [ "$(sfdisk -l -o Device "$disk" 2>/dev/null | sed -nE 's#^/dev/.*[^0-9]([0-9]+) *$#\1#p' | awk '$1 <= 4' | wc -l)" -lt 4 ]
 }
 
 dl_has_partitions() {

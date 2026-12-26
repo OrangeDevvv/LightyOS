@@ -35,17 +35,29 @@ namespace LightyOS.Setup
             throw new SetupException("The firmware has no room for another boot entry.");
         }
 
-        public static void RemoveSetupEntry()
+        public static void RemoveSetupEntry() => RemoveEntries(EntryName);
+
+        public static void RemoveEntries(string name)
         {
             List<ushort> order = ReadOrder();
             foreach (ushort id in order.ToArray())
             {
-                if (BootOption.Description(Native.ReadVariable(Name(id), Global)) != EntryName) continue;
+                if (BootOption.Description(Native.ReadVariable(Name(id), Global)) != name) continue;
                 order.RemoveAll(other => other == id);
                 WriteOrder(order);
                 Native.WriteVariable(Name(id), Global, new byte[0]);
                 byte[] next = Native.ReadVariable("BootNext", Global);
                 if (next != null && next.Length == 2 && BitConverter.ToUInt16(next, 0) == id) Native.WriteVariable("BootNext", Global, new byte[0]);
+            }
+        }
+
+        public static void BootOnce(string name)
+        {
+            foreach (ushort id in ReadOrder())
+            {
+                if (BootOption.Description(Native.ReadVariable(Name(id), Global)) != name) continue;
+                Native.WriteVariable("BootNext", Global, BitConverter.GetBytes(id));
+                return;
             }
         }
 

@@ -69,7 +69,8 @@ jobs:
         run: |
           args=(--inside)
           if [ -n "$FROM_STAGE" ]; then args+=(--from "$FROM_STAGE"); fi
-          sudo timeout --kill-after=5m 295m env LIGHTY_MARCH="$LIGHTY_MARCH" bash ./build.sh "${args[@]}"
+          version=$(date -u +%Y.%m.%d).$GITHUB_RUN_NUMBER
+          sudo timeout --kill-after=5m 295m env LIGHTY_MARCH="$LIGHTY_MARCH" BUILD_DATE="$version" bash ./build.sh "${args[@]}"
       - name: Save source cache
         if: always()
         uses: actions/cache/save@v4
