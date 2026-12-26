@@ -4,4 +4,5 @@ out/
 *.iso
 __pycache__/
 bin/
+!rootfs/overlay/usr/bin/
 obj/

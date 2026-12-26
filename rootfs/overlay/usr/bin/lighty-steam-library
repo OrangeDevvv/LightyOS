@@ -6,8 +6,8 @@ set -uo pipefail
 IDLE_CLOSE=${LIGHTY_IDLE_CLOSE:-60}
 log=$HOME/.cache/lighty-steam.log
 mkdir -p "$(dirname "$log")"
+steam_close
 ensure_compat || true
-pkill -x steam 2>/dev/null || true
 gamescope -e -- steam steam://open/games >"$log" 2>&1 &
 gs=$!
 

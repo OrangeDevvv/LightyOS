@@ -59,10 +59,18 @@ acf_get() {
 
 compat_inject() {
     local file=$1 tool=${2:-proton_experimental} tmp
-    if vdf_flatten <"$file" | awk -F '\t' '$1 ~ /\/CompatToolMapping\/0\/name$/ { f = 1 } END { exit !f }'; then
+    if vdf_flatten <"$file" | awk -F '\t' '$1 ~ /\/CompatToolMapping\/0\/name$/ && $2 != "" { f = 1 } END { exit !f }'; then
         return 0
     fi
     tmp=$(mktemp)
+    awk '
+    /^[ \t]*"CompatToolMapping"[ \t]*\r?$/ { inmap = 1 }
+    inmap && !skip && /^[ \t]*"0"[ \t]*\r?$/ { skip = 1; next }
+    skip { if ($0 ~ /^[ \t]*\}[ \t]*\r?$/) { skip = 0; inmap = 0 } next }
+    inmap && /^[ \t]*\}[ \t]*\r?$/ && --depth == 0 { inmap = 0 }
+    inmap && /^[ \t]*\{[ \t]*\r?$/ { depth++ }
+    { print }' "$file" >"$tmp"
+    cat "$tmp" >"$file"
     awk -v tool="$tool" '
     function entry(ind) {
         printf "%s\"0\"\n%s{\n%s\t\"name\"\t\t\"%s\"\n%s\t\"config\"\t\t\"\"\n%s\t\"priority\"\t\t\"75\"\n%s}\n", ind, ind, ind, tool, ind, ind, ind

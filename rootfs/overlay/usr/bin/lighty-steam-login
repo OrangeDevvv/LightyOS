@@ -17,4 +17,5 @@ if steam_login_complete >/dev/null; then
 fi
 steam_close
 wait "$gs" 2>/dev/null || true
+ensure_compat || true
 steam_login_complete

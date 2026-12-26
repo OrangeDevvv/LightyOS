@@ -33,7 +33,7 @@ menu_play() {
 }
 
 menu_download() {
-    info "Steam will open. Pick your games and install them.\n\nSteam closes by itself one minute after the downloads finish. You can also close it with Steam > Exit."
+    info "Steam will open. Pick your games and install them. Windows games work too: Proton is on by default.\n\nSteam closes by itself one minute after the downloads finish. You can also close it with Steam > Exit."
     clear
     lighty-steam-library || { printf '\nSteam exited with an error.\n'; pause; }
 }

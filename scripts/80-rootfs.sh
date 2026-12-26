@@ -37,6 +37,7 @@ find "$R/etc/grub.d" -type f ! -name '00_header' -exec chmod 644 {} +
 chmod 755 "$R/etc/grub.d/10_lightyos" "$R/etc/grub.d/30_systems"
 
 ver=$(cat "$LFS/lighty/kernel-version")
+mkdir -p "$R/usr/share/lighty" "$R/etc/lighty"
 printf '%s\n' "$BUILD_DATE" >"$R/usr/share/lighty/version"
 sed -i "s/^VERSION_ID=.*/VERSION_ID=$BUILD_DATE/" "$R/etc/os-release" 2>/dev/null || true
 printf 'lighty\n' >"$R/etc/hostname"

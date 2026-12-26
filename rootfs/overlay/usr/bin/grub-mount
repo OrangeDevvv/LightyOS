@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+type=$(blkid -o value -s TYPE "$1")
+options=ro
+case $type in
+    ntfs) type=ntfs3 ;;
+    ext3 | ext4) options=ro,noload ;;
+    xfs) options=ro,norecovery ;;
+esac
+exec mount -t "$type" -o "$options" "$1" "$2"

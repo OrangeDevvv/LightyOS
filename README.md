@@ -31,6 +31,10 @@ Choose **Update** in the LightyOS menu to look for a new version and install it,
 
 Open `LightyOS-Setup.exe` in Windows and choose **Uninstall LightyOS**. It deletes LightyOS and its games, repairs the Windows startup files and gives the space back to Windows.
 
+## Windows games
+
+Windows games run with Proton. It is on by default for every game that has no Linux version, and Steam downloads it with the first one you install. To use another Proton version for one game, open its **Properties > Compatibility** in Steam.
+
 ## Controls
 
 Everything works with a keyboard or a gamepad.
