@@ -125,7 +125,11 @@ namespace LightyOS.Setup
                     CopyFiles(iso, image, staging, answers, progress);
                     progress("Setting up the restart", -1);
                     DisableFastStartup();
-                    if (Native.IsUefi) Firmware.AddSetupEntry(staging, "\\lighty\\setup.efi");
+                    if (Native.IsUefi)
+                    {
+                        SystemPartition.CopySetup(image, iso.Find("lighty/setup.efi") ?? throw new SetupException("The LightyOS image does not support this version of LightyOS Setup."));
+                        Firmware.AddSetupEntry(Storage.FindSystemPartition(drive), SystemPartition.SetupFile);
+                    }
                     else LegacyBoot.AddSetupEntry(iso, image, staging, drive.Offset + drive.Size);
                 }
                 catch (Exception e)
@@ -218,6 +222,7 @@ namespace LightyOS.Setup
             {
                 Native.EnableFirmwareAccess();
                 Firmware.RemoveSetupEntry();
+                SystemPartition.RemoveSetup();
             }
             else
             {

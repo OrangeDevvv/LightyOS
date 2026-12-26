@@ -48,6 +48,7 @@ namespace LightyOS.Setup
         public const long Gib = 1024 * Mib;
         const byte Fat32 = 12;
         const string BasicData = "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}";
+        const string EfiSystem = "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}";
 
         static ManagementScope Scope(string path)
         {
@@ -147,6 +148,24 @@ namespace LightyOS.Setup
         {
             ManagementObject partition = Query("SELECT * FROM MSFT_Partition WHERE DiskNumber = " + drive.Disk + " AND PartitionNumber = " + drive.Partition).First();
             Invoke(partition, "Resize", "Windows could not resize the partition " + drive.Letter + ":.", "Size", (ulong)size);
+        }
+
+        public static StagingPartition FindSystemPartition(SystemDrive drive)
+        {
+            ManagementObject partition = Query("SELECT * FROM MSFT_Partition WHERE DiskNumber = " + drive.Disk)
+                .Where(p => string.Equals(p["GptType"] as string, EfiSystem, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(p => p["IsSystem"] is bool system && system)
+                .FirstOrDefault();
+            if (partition == null) throw new SetupException("The EFI system partition was not found on the Windows disk.");
+            return new StagingPartition
+            {
+                Disk = drive.Disk,
+                Number = Convert.ToUInt32(partition["PartitionNumber"]),
+                Offset = Convert.ToInt64(partition["Offset"]),
+                Size = Convert.ToInt64(partition["Size"]),
+                SectorSize = drive.SectorSize,
+                Guid = Guid.Parse((string)partition["Guid"])
+            };
         }
 
         public static StagingPartition CreateStaging(SystemDrive drive, long offset, long size)

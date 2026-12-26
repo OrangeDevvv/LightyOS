@@ -254,6 +254,17 @@ release_setup() {
     SETUP_DEV=""
 }
 
+remove_setup_loader() {
+    local dir
+    [ -n "${ESP_PART:-}" ] || return 0
+    dir=$(mktemp -d)
+    if mount "$ESP_PART" "$dir" >>"$LOG" 2>&1; then
+        rm -rf -- "$dir/EFI/LightyOSSetup"
+        umount "$dir"
+    fi
+    rmdir "$dir"
+}
+
 remove_setup() {
     local id
     if [ "$ANS_TARGET" = usb ]; then
@@ -264,6 +275,7 @@ remove_setup() {
     for id in $(efibootmgr 2>/dev/null | sed -nE 's/^Boot([0-9A-Fa-f]{4})\*? LightyOS Setup.*/\1/p'); do
         run efibootmgr -b "$id" -B
     done
+    remove_setup_loader
     [ -n "$SETUP_DEV" ] || return 0
     if ! setup_is_idle; then
         say "setup partition left in place"

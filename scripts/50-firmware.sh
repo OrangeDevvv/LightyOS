@@ -44,6 +44,8 @@ want=(
     rt2*.bin
     rt3*.bin
     mt7601u.bin
+    ti/audio/tas2781
+    cirrus/cs35l41*
     regulatory.db
     regulatory.db.p7s
     amd-ucode
@@ -58,7 +60,22 @@ for pat in "${want[@]}"; do
     done
 done
 
+sed -nE 's/^Link: (.+) -> (.+)$/\1\t\2/p' WHENCE | tr -d '\\' >"$BUILD/firmware.links"
+for _ in 1 2; do
+    while IFS=$'\t' read -r link target; do
+        dir=$dest/$(dirname "$link")
+        [ -e "$dest/$link" ] || [ ! -f "$dir/$target" ] && continue
+        ln -sfn "$target" "$dest/$link"
+    done <"$BUILD/firmware.links"
+done
+
 find "$dest" -type f \( -name '*.xz' -o -name '*.zst' \) -prune -o -type f -print0 | xargs -0 -r zstd -q -19 --rm
+while IFS= read -r -d '' link; do
+    target=$(readlink "$link")
+    [ ! -d "$link" ] || continue
+    ln -sfn "$target.zst" "$link.zst"
+    rm "$link"
+done < <(find "$dest" -type l -print0)
 find "$dest" -xtype l -delete
 
 du -sh "$dest" | tee "$BUILD/firmware.size"

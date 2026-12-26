@@ -120,6 +120,7 @@ namespace LightyOS.Setup
                     File.Copy(windows, fallback, true);
                 Firmware.RemoveEntries(EntryName);
                 Firmware.RemoveSetupEntry();
+                if (Directory.Exists(efi + SystemPartition.SetupFolder)) Directory.Delete(efi + SystemPartition.SetupFolder, true);
                 if (Directory.Exists(efi + "LightyOS")) Directory.Delete(efi + "LightyOS", true);
             }
             finally
@@ -140,7 +141,7 @@ namespace LightyOS.Setup
             }
         }
 
-        static string FreeLetter()
+        internal static string FreeLetter()
         {
             var used = new HashSet<char>(DriveInfo.GetDrives().Select(d => char.ToUpperInvariant(d.Name[0])));
             for (char letter = 'Z'; letter > 'C'; letter--)
@@ -148,7 +149,7 @@ namespace LightyOS.Setup
             throw new SetupException("There is no free drive letter.");
         }
 
-        static void Tool(string name, string arguments)
+        internal static void Tool(string name, string arguments)
         {
             if (LegacyBoot.RunTool(name, arguments, out string output) != 0)
                 throw new SetupException(name + " failed: " + output.Trim());
